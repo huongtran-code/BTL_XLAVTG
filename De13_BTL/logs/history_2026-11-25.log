@@ -1,0 +1,71 @@
+[2026-11-25 20:40:30] Khởi động hệ thống xử lý ảnh Đề tài 13.
+[2026-11-25 20:40:53] Mở ảnh thành công: thiennhien.jpg (1728 x 1080 px).
+[2026-11-25 20:41:52] Áp dụng Cân bằng histogram thành công trong 50.7 ms.
+[2026-11-25 20:42:27] Phân đoạn Otsu (206.4 ms): Ngưỡng gốc T=148, Ngưỡng sau nâng cao T=125 | IoU=79.57%, Dice=88.63%, Sai khác=11.91%.
+[2026-11-25 20:59:02] Đóng ứng dụng và kết thúc phiên làm việc.
+[2026-11-25 21:01:04] Khởi động hệ thống xử lý ảnh Đề tài 13.
+[2026-11-25 21:02:16] Khởi động hệ thống xử lý ảnh Đề tài 13.
+[2026-11-25 21:02:16] Mở ảnh thành công: thiennhien.jpg (1728 x 1080 px).
+[2026-11-25 21:02:39] Khởi động hệ thống xử lý ảnh Đề tài 13.
+[2026-11-25 21:06:25] Khởi động hệ thống xử lý ảnh Đề tài 13.
+[2026-11-25 21:06:26] Mở ảnh thành công: thiennhien.jpg (1728 x 1080 px).
+[2026-11-25 21:06:54] Khởi động hệ thống xử lý ảnh Đề tài 13.
+[2026-11-25 21:06:55] Mở ảnh thành công: thiennhien.jpg (1728 x 1080 px).
+[2026-11-25 21:07:29] Khởi động hệ thống xử lý ảnh Đề tài 13.
+[2026-11-25 21:07:30] Mở ảnh thành công: thiennhien.jpg (1728 x 1080 px).
+[2026-11-25 21:07:30] Áp dụng Cân bằng histogram thành công trong 40.2 ms.
+[2026-11-25 21:07:30] Phân đoạn Otsu (203.6 ms): Ngưỡng gốc T=148, Ngưỡng sau nâng cao T=125 | IoU=79.57%, Dice=88.63%, Sai khác=11.91%.
+[2026-11-25 21:07:53] Khởi động hệ thống xử lý ảnh Đề tài 13.
+[2026-11-25 21:07:54] Mở ảnh thành công: thiennhien.jpg (1728 x 1080 px).
+[2026-11-25 21:07:54] Áp dụng Cân bằng histogram thành công trong 31.1 ms.
+[2026-11-25 21:07:54] Phân đoạn Otsu (182.6 ms): Ngưỡng gốc T=148, Ngưỡng sau nâng cao T=125 | IoU=79.57%, Dice=88.63%, Sai khác=11.91%.
+[2026-11-25 21:08:27] Khởi động hệ thống xử lý ảnh Đề tài 13.
+[2026-11-25 21:08:27] Mở ảnh thành công: thiennhien.jpg (1728 x 1080 px).
+[2026-11-25 21:08:28] Áp dụng Cân bằng histogram thành công trong 30.4 ms.
+[2026-11-25 21:08:28] Phân đoạn Otsu (358.9 ms): Ngưỡng gốc T=148, Ngưỡng sau nâng cao T=125 | IoU=79.57%, Dice=88.63%, Sai khác=11.91%.
+[2026-11-25 21:08:51] Khởi động hệ thống xử lý ảnh Đề tài 13.
+[2026-11-25 21:08:52] Mở ảnh thành công: thiennhien.jpg (1728 x 1080 px).
+[2026-11-25 21:08:52] Áp dụng Cân bằng histogram thành công trong 39.0 ms.
+[2026-11-25 21:08:52] Phân đoạn Otsu (246.6 ms): Ngưỡng gốc T=148, Ngưỡng sau nâng cao T=125 | IoU=79.57%, Dice=88.63%, Sai khác=11.91%.
+[2026-11-25 21:09:19] Khởi động hệ thống xử lý ảnh Đề tài 13.
+[2026-11-25 21:09:19] Mở ảnh thành công: thiennhien.jpg (1728 x 1080 px).
+[2026-11-25 21:09:19] Áp dụng Cân bằng histogram thành công trong 41.5 ms.
+[2026-11-25 21:09:19] Phân đoạn Otsu (257.8 ms): Ngưỡng gốc T=148, Ngưỡng sau nâng cao T=125 | IoU=79.57%, Dice=88.63%, Sai khác=11.91%.
+[2026-11-25 21:09:21] Áp dụng Kéo giãn tương phản [0..255 → 0..255] thành công trong 20.0 ms.
+[2026-11-25 21:09:21] Phân đoạn Otsu (368.6 ms): Ngưỡng gốc T=148, Ngưỡng sau nâng cao T=148 | IoU=99.87%, Dice=99.94%, Sai khác=0.07%.
+[2026-11-25 21:09:22] Áp dụng CLAHE (clip=2.0, lưới=8×8) thành công trong 181.3 ms.
+[2026-11-25 21:09:22] Phân đoạn Otsu (193.0 ms): Ngưỡng gốc T=148, Ngưỡng sau nâng cao T=139 | IoU=87.38%, Dice=93.27%, Sai khác=7.69%.
+[2026-11-25 21:09:23] Áp dụng Gamma (γ=0.70) thành công trong 27.8 ms.
+[2026-11-25 21:09:24] Phân đoạn Otsu (261.2 ms): Ngưỡng gốc T=148, Ngưỡng sau nâng cao T=164 | IoU=94.56%, Dice=97.21%, Sai khác=3.35%.
+[2026-11-25 21:09:57] Khởi động hệ thống xử lý ảnh Đề tài 13.
+[2026-11-25 21:09:58] Mở ảnh thành công: thiennhien.jpg (1728 x 1080 px).
+[2026-11-25 21:09:58] Áp dụng Cân bằng histogram thành công trong 56.0 ms.
+[2026-11-25 21:09:58] Phân đoạn Otsu (248.0 ms): Ngưỡng gốc T=148, Ngưỡng sau nâng cao T=125 | IoU=79.57%, Dice=88.63%, Sai khác=11.91%.
+[2026-11-25 21:10:00] Áp dụng Kéo giãn tương phản [0..255 → 0..255] thành công trong 50.2 ms.
+[2026-11-25 21:10:00] Phân đoạn Otsu (192.5 ms): Ngưỡng gốc T=148, Ngưỡng sau nâng cao T=148 | IoU=99.87%, Dice=99.94%, Sai khác=0.07%.
+[2026-11-25 21:10:01] Áp dụng CLAHE (clip=2.0, lưới=8×8) thành công trong 79.8 ms.
+[2026-11-25 21:10:01] Phân đoạn Otsu (240.2 ms): Ngưỡng gốc T=148, Ngưỡng sau nâng cao T=139 | IoU=87.38%, Dice=93.27%, Sai khác=7.69%.
+[2026-11-25 21:10:02] Áp dụng Gamma (γ=0.70) thành công trong 22.1 ms.
+[2026-11-25 21:10:03] Phân đoạn Otsu (241.5 ms): Ngưỡng gốc T=148, Ngưỡng sau nâng cao T=164 | IoU=94.56%, Dice=97.21%, Sai khác=3.35%.
+[2026-11-25 21:10:07] Thực nghiệm hàng loạt 100 ảnh (CLAHE (clip=2.0, lưới=8×8)) trong 3.68s: Tốt hơn=98 (98.0%), Xấu đi=0 (0.0%), Tương đương=2.
+[2026-11-25 21:14:49] Khởi động hệ thống xử lý ảnh Đề tài 13.
+[2026-11-25 21:14:49] Mở ảnh thành công: thiennhien.jpg (1728 x 1080 px).
+[2026-11-25 21:14:50] Áp dụng Cân bằng histogram thành công trong 32.3 ms.
+[2026-11-25 21:14:50] Phân đoạn Otsu (198.2 ms): Ngưỡng gốc T=148, Ngưỡng sau nâng cao T=125 | IoU=79.57%, Dice=88.63%, Sai khác=11.91%.
+[2026-11-25 21:14:51] Áp dụng Kéo giãn tương phản [0..255 → 0..255] thành công trong 42.8 ms.
+[2026-11-25 21:14:52] Phân đoạn Otsu (261.8 ms): Ngưỡng gốc T=148, Ngưỡng sau nâng cao T=148 | IoU=99.87%, Dice=99.94%, Sai khác=0.07%.
+[2026-11-25 21:14:53] Áp dụng CLAHE (clip=2.0, lưới=8×8) thành công trong 77.4 ms.
+[2026-11-25 21:14:53] Phân đoạn Otsu (261.9 ms): Ngưỡng gốc T=148, Ngưỡng sau nâng cao T=139 | IoU=87.38%, Dice=93.27%, Sai khác=7.69%.
+[2026-11-25 21:14:54] Áp dụng Gamma (γ=0.70) thành công trong 24.8 ms.
+[2026-11-25 21:14:54] Phân đoạn Otsu (218.9 ms): Ngưỡng gốc T=148, Ngưỡng sau nâng cao T=164 | IoU=94.56%, Dice=97.21%, Sai khác=3.35%.
+[2026-11-25 21:14:59] Thực nghiệm hàng loạt 100 ảnh (CLAHE (clip=2.0, lưới=8×8)) trong 3.51s: Tốt hơn=98 (98.0%), Xấu đi=0 (0.0%), Tương đương=2.
+[2026-11-25 21:15:50] Khởi động hệ thống xử lý ảnh Đề tài 13.
+[2026-11-25 21:15:55] Thực nghiệm hàng loạt 100 ảnh (CLAHE (clip=2.0, lưới=8×8)) trong 4.39s: Tốt hơn=98 (98.0%), Xấu đi=0 (0.0%), Tương đương=2.
+[2026-11-25 21:17:01] Khởi động hệ thống xử lý ảnh Đề tài 13.
+[2026-11-25 21:17:05] Thực nghiệm hàng loạt 100 ảnh (CLAHE (clip=2.0, lưới=8×8)) trong 4.29s: Tốt hơn=98 (98.0%), Xấu đi=0 (0.0%), Tương đương=2.
+[2026-11-25 21:20:39] Khởi động hệ thống xử lý ảnh Đề tài 13.
+[2026-11-25 21:20:44] Thực nghiệm hàng loạt 100 ảnh (CLAHE (clip=2.0, lưới=8×8)) trong 4.63s: Tốt hơn=98 (98.0%), Xấu đi=0 (0.0%), Tương đương=2.
+[2026-11-25 21:20:58] Thực nghiệm hàng loạt 30 ảnh (CLAHE (clip=2.0, lưới=8×8)) trong 2.63s: Tốt hơn=28 (93.3%), Xấu đi=1 (3.3%), Tương đương=1.
+[2026-11-25 21:24:43] Khởi động hệ thống xử lý ảnh Đề tài 13.
+[2026-11-25 21:24:49] Thực nghiệm hàng loạt 100 ảnh (CLAHE (clip=2.0, lưới=8×8)) trong 4.65s: Tốt hơn=98 (98.0%), Xấu đi=0 (0.0%), Tương đương=2.
+[2026-11-25 23:49:06] Khởi động hệ thống xử lý ảnh Đề tài 13.

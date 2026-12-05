@@ -3,13 +3,14 @@ import os
 import csv
 import importlib
 import time
-from concurrent.futures import ThreadPoolExecutor
+import threading
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime
 from pathlib import Path
 
 import cv2
 import numpy as np
-from PySide6.QtCore import Qt, QSize, QRectF, QPointF, Signal
+from PySide6.QtCore import Qt, QSize, QRectF, QPointF, Signal, QThread
 from PySide6.QtGui import (
     QAction, QImage, QPixmap, QPainter, QColor, QPen, QBrush,
     QPainterPath, QIcon, QFont, QCursor
@@ -75,10 +76,30 @@ def read_image_universal(path, grayscale: bool = False):
     try:
         raw = np.fromfile(fpath, dtype=np.uint8)
         if raw.size > 0:
-            flag = cv2.IMREAD_GRAYSCALE if grayscale else cv2.IMREAD_COLOR
-            img = cv2.imdecode(raw, flag)
-            if img is not None and img.size > 0:
-                return img
+            if grayscale:
+                img = cv2.imdecode(raw, cv2.IMREAD_GRAYSCALE)
+                if img is not None and img.size > 0:
+                    return img
+            else:
+                # Kiểm tra kênh Alpha (PNG/WEBP/TIFF có độ trong suốt) để ghép nền trắng nhất quán với Pillow;
+                # bỏ qua bước UNCHANGED với JPEG (magic bytes FF D8) để giữ nguyên tốc độ & EXIF orientation.
+                is_jpeg = raw.size >= 2 and raw[0] == 0xFF and raw[1] == 0xD8
+                if not is_jpeg:
+                    img_u = cv2.imdecode(raw, cv2.IMREAD_UNCHANGED)
+                    if img_u is not None and img_u.size > 0 and img_u.ndim == 3 and img_u.shape[2] == 4:
+                        if img_u.dtype == np.uint16:
+                            bgra = (img_u >> 8).astype(np.uint8)
+                        elif img_u.dtype == np.uint8:
+                            bgra = img_u
+                        else:
+                            bgra = np.clip(img_u, 0, 255).astype(np.uint8)
+                        bgr = bgra[:, :, :3].astype(np.float32)
+                        alpha = bgra[:, :, 3:4].astype(np.float32) / 255.0
+                        composited = bgr * alpha + 255.0 * (1.0 - alpha)
+                        return np.clip(np.round(composited), 0, 255).astype(np.uint8)
+                img = cv2.imdecode(raw, cv2.IMREAD_COLOR)
+                if img is not None and img.size > 0:
+                    return img
     except Exception:
         pass
 
@@ -108,15 +129,27 @@ def read_image_universal(path, grayscale: bool = False):
     try:
         qim = QImage(fpath)
         if not qim.isNull():
-            qim = qim.convertToFormat(
-                QImage.Format.Format_Grayscale8 if grayscale else QImage.Format.Format_RGB888
-            )
+            if grayscale:
+                qim = qim.convertToFormat(QImage.Format.Format_Grayscale8)
+                w, h = qim.width(), qim.height()
+                bpl = qim.bytesPerLine()
+                ptr = qim.constBits()
+                arr = np.frombuffer(ptr, dtype=np.uint8, count=h * bpl).reshape((h, bpl))[:, :w]
+                return arr.copy()
+            if qim.hasAlphaChannel():
+                qim = qim.convertToFormat(QImage.Format.Format_RGBA8888)
+                w, h = qim.width(), qim.height()
+                bpl = qim.bytesPerLine()
+                ptr = qim.constBits()
+                rgba = np.frombuffer(ptr, dtype=np.uint8, count=h * bpl).reshape((h, bpl))[:, :w * 4].reshape((h, w, 4))
+                rgb = rgba[:, :, :3].astype(np.float32)
+                alpha = rgba[:, :, 3:4].astype(np.float32) / 255.0
+                composited = np.clip(np.round(rgb * alpha + 255.0 * (1.0 - alpha)), 0, 255).astype(np.uint8)
+                return cv2.cvtColor(composited, cv2.COLOR_RGB2BGR)
+            qim = qim.convertToFormat(QImage.Format.Format_RGB888)
             w, h = qim.width(), qim.height()
             bpl = qim.bytesPerLine()
             ptr = qim.constBits()
-            if grayscale:
-                arr = np.frombuffer(ptr, dtype=np.uint8, count=h * bpl).reshape((h, bpl))[:, :w]
-                return arr.copy()
             arr = np.frombuffer(ptr, dtype=np.uint8, count=h * bpl).reshape((h, bpl))[:, :w * 3].reshape((h, w, 3))
             return cv2.cvtColor(arr.copy(), cv2.COLOR_RGB2BGR)
     except Exception:
@@ -146,18 +179,27 @@ def contrast_stretch(gray_image: np.ndarray,
                      s_max: float = 255.0) -> np.ndarray:
     """
     Kéo giãn tương phản tuyến tính (Contrast Stretching) dùng bảng tra 256 mức xám (LUT):
-    s = clip((r - r_min) / (r_max - r_min) * (s_max - s_min) + s_min, 0, 255)
+    s = clip((r - r_min) / (r_max - r_min) * (s_max - s_min) + s_min, s_min, s_max)
     - Nếu không truyền r_min / r_max: tự động lấy [min, max] thực tế của ảnh.
     - Nếu truyền r_min / r_max (và s_min / s_max): kéo giãn chính xác theo ngưỡng người dùng chọn.
     """
+    if gray_image is None or gray_image.size == 0:
+        raise ValueError("gray_image phải là mảng NumPy không rỗng.")
     low = float(gray_image.min()) if r_min is None else float(r_min)
     high = float(gray_image.max()) if r_max is None else float(r_max)
+    s_min_f = float(s_min)
+    s_max_f = float(s_max)
+    if not (np.isfinite(low) and np.isfinite(high) and np.isfinite(s_min_f) and np.isfinite(s_max_f)):
+        raise ValueError("Các tham số r_min, r_max, s_min, s_max phải là số hữu hạn.")
+    out_low = float(np.clip(s_min_f, 0.0, 255.0))
+    out_high = float(np.clip(s_max_f, 0.0, 255.0))
+    if out_high < out_low:
+        raise ValueError("Tham số s_max phải lớn hơn hoặc bằng s_min.")
     if high <= low:
         return gray_image.copy()
-    out_low = float(np.clip(s_min, 0.0, 255.0))
-    out_high = float(np.clip(s_max, 0.0, 255.0))
-    levels = np.arange(256, dtype=np.float32)
-    lut = np.clip((levels - low) * (out_high - out_low) / (high - low) + out_low, 0.0, 255.0).astype(np.uint8)
+    levels = np.arange(256, dtype=np.float64)
+    scaled = (levels - low) * (out_high - out_low) / (high - low) + out_low
+    lut = np.round(np.clip(scaled, out_low, out_high)).astype(np.uint8)
     return lut[gray_image]
 
 
@@ -302,8 +344,23 @@ def otsu_threshold_full(gray_image: np.ndarray, hist: np.ndarray = None):
     Phân đoạn Otsu tự cài đặt:
     Tối đa hóa phương sai giữa hai lớp (Between-Class Variance):
     sigma_B^2(t) = omega_0(t) * omega_1(t) * [mu_0(t) - mu_1(t)]^2
+    Xử lý trường hợp biên:
+    - Ảnh rỗng (None hoặc size == 0): raise ValueError để tránh chia cho 0 / NaN.
+    - Ảnh đồng nhất (min == max, chỉ có 1 mức xám c duy nhất): không tồn tại ranh giới
+      2 lớp đối tượng/nền -> trả về ngưỡng t = c, mặt nạ toàn 0 (0% đối tượng),
+      mảng phương sai toàn 0.0 (hữu hạn, không NaN).
     Trả về: (ngưỡng tối ưu t, mặt nạ nhị phân 0-255, mảng phương sai 256 phần tử).
     """
+    if gray_image is None or gray_image.size == 0:
+        raise ValueError("gray_image phải là mảng NumPy không rỗng.")
+
+    min_val = int(gray_image.min())
+    max_val = int(gray_image.max())
+    if min_val == max_val:
+        variance = np.zeros(256, dtype=np.float64)
+        mask = np.zeros(gray_image.shape, dtype=np.uint8)
+        return min_val, mask, variance
+
     h_arr = calculate_histogram(gray_image) if hist is None else hist
     hist_f = h_arr.astype(np.float64)
     total = float(gray_image.size)
@@ -1087,18 +1144,157 @@ class ZoomDialog(QDialog):
         lay.addWidget(canvas)
 
 
+class BatchBenchmarkWorker(QThread):
+    """
+    Worker nền thực thi thống kê hàng loạt ảnh ngoài Main UI Thread.
+    Chỉ phát tín hiệu (progress / finished_ok / failed) về Main UI Thread,
+    tuyệt đối không truy cập hay cập nhật widget trực tiếp từ worker thread.
+    """
+    progress = Signal(int, int)
+    finished_ok = Signal(list, int, float, bool)
+    failed = Signal(str)
+
+    def __init__(self, tasks: list, eval_fn, workers: int = 4, parent=None):
+        super().__init__(parent)
+        self._tasks = tasks
+        self._eval_fn = eval_fn
+        self._workers = max(1, int(workers))
+        self._cancel_event = threading.Event()
+
+    def cancel(self):
+        self._cancel_event.set()
+        self.requestInterruption()
+
+    def is_cancelled(self) -> bool:
+        return self._cancel_event.is_set() or self.isInterruptionRequested()
+
+    def run(self):
+        total = len(self._tasks)
+        results = []
+        skipped = 0
+        t_start = time.perf_counter()
+        cancelled = False
+        try:
+            executor = ThreadPoolExecutor(max_workers=self._workers)
+            try:
+                futures = [executor.submit(self._eval_fn, task) for task in self._tasks]
+                done = 0
+                for fut in as_completed(futures):
+                    if self.is_cancelled():
+                        cancelled = True
+                        break
+                    rec = fut.result()
+                    done += 1
+                    if rec is not None:
+                        results.append(rec)
+                    else:
+                        skipped += 1
+                    if done % 5 == 0 or done == total:
+                        self.progress.emit(done, total)
+            finally:
+                executor.shutdown(wait=not cancelled, cancel_futures=cancelled)
+
+            results.sort(key=lambda r: r["index"])
+            elapsed = time.perf_counter() - t_start
+            self.finished_ok.emit(results, skipped, elapsed, cancelled)
+        except Exception as exc:
+            self.failed.emit(str(exc))
+
+
+class CompareMethodsWorker(QThread):
+    """
+    Worker nền thực thi đối chiếu cả 4 phương pháp (HE / Kéo giãn / CLAHE / Gamma)
+    trong BatchAnalyticsDialog mà không chặn Main UI Thread.
+    """
+    progress = Signal(int, int, str)
+    finished_ok = Signal(list, bool)
+    failed = Signal(str)
+
+    def __init__(self, img_files: list, configs: list, eval_fn, workers: int = 4,
+                 fallback_callback=None, parent=None):
+        super().__init__(parent)
+        self._img_files = img_files
+        self._configs = configs
+        self._eval_fn = eval_fn
+        self._workers = max(1, int(workers))
+        self._fallback_callback = fallback_callback
+        self._cancel_event = threading.Event()
+
+    def cancel(self):
+        self._cancel_event.set()
+        self.requestInterruption()
+
+    def is_cancelled(self) -> bool:
+        return self._cancel_event.is_set() or self.isInterruptionRequested()
+
+    def run(self):
+        try:
+            if self._fallback_callback is not None and not self._configs:
+                data = self._fallback_callback()
+                self.finished_ok.emit(data or [], self.is_cancelled())
+                return
+
+            total_steps = max(1, len(self._configs) * len(self._img_files))
+            done_steps = 0
+            summary = []
+            cancelled = False
+
+            for short_name, method, params, desc in self._configs:
+                if self.is_cancelled():
+                    cancelled = True
+                    break
+                tasks = [(i, p, method, params, desc) for i, p in enumerate(self._img_files, start=1)]
+                recs = []
+                executor = ThreadPoolExecutor(max_workers=self._workers)
+                try:
+                    futures = [executor.submit(self._eval_fn, task) for task in tasks]
+                    for fut in as_completed(futures):
+                        if self.is_cancelled():
+                            cancelled = True
+                            break
+                        rec = fut.result()
+                        if rec is not None:
+                            recs.append(rec)
+                        done_steps += 1
+                        if done_steps % 5 == 0 or done_steps == total_steps:
+                            self.progress.emit(done_steps, total_steps, short_name)
+                finally:
+                    executor.shutdown(wait=not cancelled, cancel_futures=cancelled)
+
+                if cancelled:
+                    break
+
+                n = max(1, len(recs))
+                nb = sum(1 for r in recs if r["verdict"] == "Tốt hơn")
+                nw = sum(1 for r in recs if r["verdict"] == "Xấu đi")
+                summary.append({
+                    "short": short_name,
+                    "better_pct": nb / n * 100.0,
+                    "worse_pct": nw / n * 100.0,
+                    "avg_ssim": float(np.mean([r["ssim"] for r in recs])) if recs else 0.0,
+                    "avg_std": float(np.mean([r["std2"] for r in recs])) if recs else 0.0,
+                })
+
+            self.finished_ok.emit(summary, cancelled)
+        except Exception as exc:
+            self.failed.emit(str(exc))
+
+
 class BatchAnalyticsDialog(QDialog):
     """
     Cửa sổ biểu đồ trực quan hóa kết quả thống kê nhiều ảnh & so sánh đối đầu
     các phương pháp (HE vs Kéo giãn vs CLAHE vs Gamma) trên cùng thư mục ảnh.
     Hỗ trợ xuất ảnh biểu đồ PNG chất lượng cao (200 DPI) cho báo cáo Word / Slide.
     """
-    def __init__(self, results: list, folder: Path, compare_callback=None, parent=None):
+    def __init__(self, results: list, folder: Path, compare_callback=None,
+                 compare_config_provider=None, parent=None):
         super().__init__(parent)
         self.results = results
         self.folder = folder
         self.compare_callback = compare_callback
+        self.compare_config_provider = compare_config_provider
         self.comparison_data = None
+        self._compare_worker = None
 
         n = len(results)
         method_name = results[0]["method"] if results else ""
@@ -1113,6 +1309,8 @@ class BatchAnalyticsDialog(QDialog):
             QPushButton#primary:hover { background: #144493; }
             QPushButton#accentTeal { background: #0F766E; color: #FFFFFF; border: 1px solid #0C5F59; font-weight: 700; }
             QPushButton#accentTeal:hover { background: #0D625C; }
+            QPushButton#danger { background: #DC2626; color: #FFFFFF; border: 1px solid #B91C1C; font-weight: 700; }
+            QPushButton#danger:hover { background: #B91C1C; }
         """)
 
         lay = QVBoxLayout(self)
@@ -1129,11 +1327,26 @@ class BatchAnalyticsDialog(QDialog):
         top.addWidget(self.lbl_info)
         top.addStretch()
 
+        self.compare_progress = QProgressBar()
+        self.compare_progress.setFixedHeight(18)
+        self.compare_progress.setFixedWidth(160)
+        self.compare_progress.setValue(0)
+        self.compare_progress.setFormat("%v/%m (%p%)")
+        self.compare_progress.setVisible(False)
+        top.addWidget(self.compare_progress)
+
+        self.btn_cancel_compare = QPushButton("Hủy so sánh")
+        self.btn_cancel_compare.setObjectName("danger")
+        self.btn_cancel_compare.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.btn_cancel_compare.setVisible(False)
+        self.btn_cancel_compare.clicked.connect(self.cancel_compare_all)
+        top.addWidget(self.btn_cancel_compare)
+
         self.btn_compare_all = QPushButton("So sánh cả 4 phương pháp (HE / Kéo giãn / CLAHE / Gamma)")
         self.btn_compare_all.setObjectName("accentTeal")
         self.btn_compare_all.setCursor(Qt.CursorShape.PointingHandCursor)
         self.btn_compare_all.clicked.connect(self.run_compare_all)
-        if compare_callback is None:
+        if compare_callback is None and compare_config_provider is None:
             self.btn_compare_all.setVisible(False)
         top.addWidget(self.btn_compare_all)
 
@@ -1291,17 +1504,75 @@ class BatchAnalyticsDialog(QDialog):
         self.canvas.draw_idle()
 
     def run_compare_all(self):
-        if self.compare_callback is None:
+        if self.compare_config_provider is None and self.compare_callback is None:
             return
+        if self._compare_worker is not None and self._compare_worker.isRunning():
+            return
+
+        if self.compare_config_provider is not None:
+            img_files, configs, eval_fn, workers = self.compare_config_provider()
+            if not img_files or not configs:
+                return
+            total_steps = max(1, len(img_files) * len(configs))
+            self.compare_progress.setRange(0, total_steps)
+            self.compare_progress.setValue(0)
+            self.compare_progress.setVisible(True)
+            worker = CompareMethodsWorker(img_files, configs, eval_fn, workers=workers, parent=self)
+        else:
+            self.compare_progress.setRange(0, 0)
+            self.compare_progress.setVisible(True)
+            worker = CompareMethodsWorker([], [], None, fallback_callback=self.compare_callback, parent=self)
+
+        self._compare_worker = worker
         self.btn_compare_all.setEnabled(False)
-        self.btn_compare_all.setText("Đang chạy so sánh 4 phương pháp...")
-        QApplication.processEvents()
-        try:
-            self.comparison_data = self.compare_callback()
+        self.btn_compare_all.setText("Đang so sánh 4 phương pháp...")
+        self.btn_cancel_compare.setEnabled(True)
+        self.btn_cancel_compare.setText("Hủy so sánh")
+        self.btn_cancel_compare.setVisible(True)
+
+        worker.progress.connect(self._on_compare_progress)
+        worker.finished_ok.connect(self._on_compare_finished)
+        worker.failed.connect(self._on_compare_failed)
+        worker.finished.connect(lambda w=worker: self._cleanup_compare_worker(w))
+        worker.start()
+
+    def cancel_compare_all(self):
+        if self._compare_worker is not None and self._compare_worker.isRunning():
+            self._compare_worker.cancel()
+            self.btn_cancel_compare.setEnabled(False)
+            self.btn_cancel_compare.setText("Đang hủy...")
+
+    def _on_compare_progress(self, done: int, total: int, method_label: str):
+        self.compare_progress.setMaximum(max(1, total))
+        self.compare_progress.setValue(done)
+        self.btn_compare_all.setText(f"Đang chạy: {method_label}...")
+
+    def _on_compare_finished(self, summary: list, cancelled: bool):
+        self.btn_compare_all.setEnabled(True)
+        self.btn_compare_all.setText("So sánh cả 4 phương pháp (HE / Kéo giãn / CLAHE / Gamma)")
+        self.btn_cancel_compare.setVisible(False)
+        self.compare_progress.setVisible(False)
+        if not cancelled and summary:
+            self.comparison_data = summary
             self._render_charts()
-        finally:
-            self.btn_compare_all.setEnabled(True)
-            self.btn_compare_all.setText("So sánh cả 4 phương pháp (HE / Kéo giãn / CLAHE / Gamma)")
+
+    def _on_compare_failed(self, err_msg: str):
+        self.btn_compare_all.setEnabled(True)
+        self.btn_compare_all.setText("So sánh cả 4 phương pháp (HE / Kéo giãn / CLAHE / Gamma)")
+        self.btn_cancel_compare.setVisible(False)
+        self.compare_progress.setVisible(False)
+        QMessageBox.critical(self, "Lỗi so sánh 4 phương pháp", err_msg)
+
+    def _cleanup_compare_worker(self, worker):
+        if self._compare_worker is worker:
+            self._compare_worker = None
+        worker.deleteLater()
+
+    def closeEvent(self, event):
+        if self._compare_worker is not None and self._compare_worker.isRunning():
+            self._compare_worker.cancel()
+            self._compare_worker.wait(3000)
+        super().closeEvent(event)
 
     def save_chart_png(self):
         default_name = f"BieuDo_ThongKe_{self.folder.name if self.folder else 'De13'}.png"
@@ -1501,6 +1772,8 @@ class ImageProcessingStudio(QMainWindow):
         self.view_mode = self.VIEW_MODES[0]
         self.batch_folder = None
         self.batch_results = []   # Danh sách kết quả thực nghiệm hàng loạt
+        self._batch_worker = None
+        self._batch_method_desc = ""
 
         self._img_id = 0
         self._proc_id = 0
@@ -2036,6 +2309,18 @@ class ImageProcessingStudio(QMainWindow):
         self.batch_progress.setFormat("%v/%m (%p%)")
         self.batch_progress.setVisible(False)
         bp_hdr.addWidget(self.batch_progress)
+
+        self.btn_cancel_batch = QPushButton("Hủy thống kê")
+        self.btn_cancel_batch.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.btn_cancel_batch.setStyleSheet(
+            "QPushButton { background: #DC2626; color: #FFFFFF; border: 1px solid #B91C1C; "
+            "border-radius: 6px; padding: 3px 10px; font-size: 8.5pt; font-weight: 700; }"
+            "QPushButton:hover { background: #B91C1C; }"
+            "QPushButton:disabled { background: #FCA5A5; border-color: #FCA5A5; }"
+        )
+        self.btn_cancel_batch.setVisible(False)
+        self.btn_cancel_batch.clicked.connect(self.cancel_batch_benchmark)
+        bp_hdr.addWidget(self.btn_cancel_batch)
 
         bp_hdr.addStretch()
         self.btn_batch_charts = QPushButton("Biểu đồ thống kê...")
@@ -2794,6 +3079,9 @@ class ImageProcessingStudio(QMainWindow):
         self.log_box.appendPlainText("--- [Khung hiển thị đã được làm trống. Dữ liệu trên file log vẫn được bảo toàn] ---")
 
     def closeEvent(self, event):
+        if self._batch_worker is not None and self._batch_worker.isRunning():
+            self._batch_worker.cancel()
+            self._batch_worker.wait(3000)
         self.log("Đóng ứng dụng và kết thúc phiên làm việc.")
         super().closeEvent(event)
 
@@ -2952,6 +3240,9 @@ class ImageProcessingStudio(QMainWindow):
             QMessageBox.warning(self, "Lỗi", "Không thể đọc tệp ảnh này (định dạng không hợp lệ hoặc tệp bị hỏng).")
             return
         if not from_batch:
+            if self._batch_worker is not None and self._batch_worker.isRunning():
+                self._batch_worker.cancel()
+                self._batch_worker.wait(3000)
             self.batch_folder = None
             self.batch_results = []
             self.lbl_batch_folder.setText("Nguồn: Chưa chọn")
@@ -3452,6 +3743,9 @@ class ImageProcessingStudio(QMainWindow):
         }
 
     def run_batch_benchmark(self):
+        if self._batch_worker is not None and self._batch_worker.isRunning():
+            self.statusBar().showMessage("Tác vụ thống kê hàng loạt đang chạy — nhấn 'Hủy thống kê' để dừng.")
+            return
         if self.batch_folder is None or not self.batch_folder.exists():
             QMessageBox.information(self, "Thông báo", "Vui lòng chọn thư mục ảnh từ nút 'Chọn ảnh/ tệp' trước.")
             return
@@ -3494,62 +3788,107 @@ class ImageProcessingStudio(QMainWindow):
         self.main_splitter.setSizes([240, 560])
         self.t3_vsplitter.setSizes([165, 355])
 
+        self._batch_method_desc = method_desc
         self.batch_progress.setVisible(True)
         self.batch_progress.setMaximum(len(img_files))
         self.batch_progress.setValue(0)
         self.btn_run_batch.setEnabled(False)
-        QApplication.processEvents()
+        self.btn_export_batch.setEnabled(False)
+        self.btn_batch_charts.setEnabled(False)
+        self.btn_cancel_batch.setEnabled(True)
+        self.btn_cancel_batch.setText("Hủy thống kê")
+        self.btn_cancel_batch.setVisible(True)
+        self.statusBar().showMessage(f"Đang chạy thống kê 0/{len(img_files)} ảnh ({method_desc})...")
 
-        results = []
-        t_start = time.perf_counter()
         tasks = [(idx, fpath, method, params, method_desc)
                  for idx, fpath in enumerate(img_files, start=1)]
         workers = max(2, min(8, os.cpu_count() or 4))
 
-        try:
-            with ThreadPoolExecutor(max_workers=workers) as pool:
-                for done, rec in enumerate(pool.map(self._eval_batch_item, tasks), start=1):
-                    if rec is not None:
-                        results.append(rec)
-                    if done % 10 == 0 or done == len(tasks):
-                        self.batch_progress.setValue(done)
-                        QApplication.processEvents()
-        finally:
-            self.btn_run_batch.setEnabled(True)
-            self.batch_progress.setVisible(False)
+        worker = BatchBenchmarkWorker(tasks, self._eval_batch_item, workers=workers, parent=self)
+        self._batch_worker = worker
+        worker.progress.connect(self._on_batch_progress)
+        worker.finished_ok.connect(self._on_batch_finished)
+        worker.failed.connect(self._on_batch_failed)
+        worker.finished.connect(lambda w=worker: self._cleanup_batch_worker(w))
+        worker.start()
 
-        total_sec = time.perf_counter() - t_start
+    def cancel_batch_benchmark(self):
+        """Hủy an toàn tác vụ thống kê hàng loạt đang chạy trên worker thread."""
+        if self._batch_worker is not None and self._batch_worker.isRunning():
+            self._batch_worker.cancel()
+            self.btn_cancel_batch.setEnabled(False)
+            self.btn_cancel_batch.setText("Đang hủy...")
+            self.statusBar().showMessage("Đang hủy tác vụ thống kê hàng loạt...")
+
+    def _on_batch_progress(self, done: int, total: int):
+        self.batch_progress.setMaximum(max(1, total))
+        self.batch_progress.setValue(done)
+        self.statusBar().showMessage(
+            f"Đang chạy thống kê {done}/{total} ảnh ({self._batch_method_desc})..."
+        )
+
+    def _on_batch_finished(self, results: list, skipped: int, total_sec: float, cancelled: bool):
+        self.btn_run_batch.setEnabled(self.batch_folder is not None)
+        self.batch_progress.setVisible(False)
+        self.btn_cancel_batch.setVisible(False)
+
         self.batch_results = results
         self.btn_export_batch.setEnabled(len(results) > 0)
         self.btn_batch_charts.setEnabled(len(results) > 0)
-        self._update_batch_summary(results, total_sec)
+        if results:
+            self._update_batch_summary(results, total_sec)
         self.refresh_batch_table()
 
         n = len(results)
         n_better = sum(1 for r in results if r["verdict"] == "Tốt hơn")
         n_worse = sum(1 for r in results if r["verdict"] == "Xấu đi")
         n_same = n - n_better - n_worse
+        skip_note = f", bỏ qua {skipped} tệp lỗi" if skipped > 0 else ""
+        method_desc = self._batch_method_desc
+
+        if cancelled:
+            self.log(
+                f"Đã hủy thực nghiệm hàng loạt ({method_desc}) sau {total_sec:.2f}s — "
+                f"đã xử lý {n} ảnh{skip_note}."
+            )
+            self.statusBar().showMessage(
+                f"Đã hủy thống kê ({method_desc}) — đã xử lý {n} ảnh trong {total_sec:.2f}s{skip_note}"
+            )
+            return
+
         self.log(
             f"Thực nghiệm hàng loạt {n} ảnh ({method_desc}) trong {total_sec:.2f}s: "
             f"Tốt hơn={n_better} ({n_better/max(n,1)*100:.1f}%), "
-            f"Xấu đi={n_worse} ({n_worse/max(n,1)*100:.1f}%), Tương đương={n_same}."
+            f"Xấu đi={n_worse} ({n_worse/max(n,1)*100:.1f}%), Tương đương={n_same}{skip_note}."
         )
         self.statusBar().showMessage(
             f"Hoàn thành thống kê {n} ảnh ({method_desc}) trong {total_sec:.2f}s — "
-            f"Tốt hơn: {n_better} | Xấu đi: {n_worse} | Tương đương: {n_same}"
+            f"Tốt hơn: {n_better} | Xấu đi: {n_worse} | Tương đương: {n_same}{skip_note}"
         )
 
-    def _compare_all_methods_on_folder(self) -> list:
-        """Chạy đối chiếu nhanh cả 4 phương pháp (HE, Kéo giãn, CLAHE, Gamma) trên cùng thư mục hiện tại."""
+    def _on_batch_failed(self, err_msg: str):
+        self.btn_run_batch.setEnabled(self.batch_folder is not None)
+        self.batch_progress.setVisible(False)
+        self.btn_cancel_batch.setVisible(False)
+        self.btn_export_batch.setEnabled(len(self.batch_results) > 0)
+        self.btn_batch_charts.setEnabled(len(self.batch_results) > 0)
+        self.log(f"Lỗi thực nghiệm hàng loạt: {err_msg}")
+        self.statusBar().showMessage(f"Lỗi khi chạy thống kê hàng loạt: {err_msg}")
+        QMessageBox.critical(self, "Lỗi thống kê hàng loạt", err_msg)
+
+    def _cleanup_batch_worker(self, worker):
+        if self._batch_worker is worker:
+            self._batch_worker = None
+        worker.deleteLater()
+
+    def _build_compare_configs(self):
+        """Thu thập danh sách tệp và cấu hình 4 phương pháp trên Main UI Thread cho CompareMethodsWorker."""
         if self.batch_folder is None or not self.batch_folder.exists():
-            return []
+            return [], [], self._eval_batch_item, 2
         img_files = sorted([
             p for p in self.batch_folder.iterdir()
             if p.is_file() and p.suffix.lower() in SUPPORTED_IMAGE_EXTS
         ])
-        if not img_files:
-            return []
-
         clip_val = self.sp_clip.value()
         tile_val = self.sp_tile.value()
         gamma_val = self.sp_gamma.value()
@@ -3559,13 +3898,20 @@ class ImageProcessingStudio(QMainWindow):
             (f"CLAHE ({clip_val:.1f}/{tile_val}×{tile_val})", "CLAHE (Cân bằng cục bộ)", (clip_val, tile_val), f"CLAHE ({clip_val:.1f})"),
             (f"Gamma (γ={gamma_val:.2f})", "Biến đổi Gamma (γ)", gamma_val, f"Gamma ({gamma_val:.2f})"),
         ]
+        workers = max(2, min(8, os.cpu_count() or 4))
+        return img_files, configs, self._eval_batch_item, workers
+
+    def _compare_all_methods_on_folder(self) -> list:
+        """Chạy đối chiếu nhanh cả 4 phương pháp (HE, Kéo giãn, CLAHE, Gamma) trên cùng thư mục hiện tại."""
+        img_files, configs, eval_fn, workers = self._build_compare_configs()
+        if not img_files:
+            return []
 
         summary = []
-        workers = max(2, min(8, os.cpu_count() or 4))
         with ThreadPoolExecutor(max_workers=workers) as pool:
             for short_name, method, params, desc in configs:
                 tasks = [(i, p, method, params, desc) for i, p in enumerate(img_files, start=1)]
-                recs = [r for r in pool.map(self._eval_batch_item, tasks) if r is not None]
+                recs = [r for r in pool.map(eval_fn, tasks) if r is not None]
                 n = max(1, len(recs))
                 nb = sum(1 for r in recs if r["verdict"] == "Tốt hơn")
                 nw = sum(1 for r in recs if r["verdict"] == "Xấu đi")
@@ -3584,6 +3930,7 @@ class ImageProcessingStudio(QMainWindow):
         dlg = BatchAnalyticsDialog(
             self.batch_results, self.batch_folder,
             compare_callback=self._compare_all_methods_on_folder,
+            compare_config_provider=self._build_compare_configs,
             parent=self
         )
         dlg.exec()
