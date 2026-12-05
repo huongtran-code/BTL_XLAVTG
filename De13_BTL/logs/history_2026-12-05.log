@@ -1,9 +1,0 @@
-[2026-12-05 22:50:03] Khởi động hệ thống xử lý ảnh Đề tài 13.
-[2026-12-05 22:50:04] Mở ảnh thành công: sample_test.png (640 x 480 px).
-[2026-12-05 22:50:04] Áp dụng Cân bằng histogram thành công trong 31.5 ms.
-[2026-12-05 22:50:05] Phân đoạn Otsu (88.6 ms): Ngưỡng gốc T=0, Ngưỡng sau nâng cao T=110 | IoU=48.21%, Dice=65.06%, Sai khác=48.88%.
-[2026-12-05 22:50:06] Đóng ứng dụng và kết thúc phiên làm việc.
-[2026-12-05 23:19:35] Khởi động hệ thống xử lý ảnh Đề tài 13.
-[2026-12-05 23:20:15] Khởi động hệ thống xử lý ảnh Đề tài 13.
-[2026-12-05 23:20:33] Mở ảnh thành công: Bánh mì.jpg (415 x 500 px).
-[2026-12-05 23:20:39] Đóng ứng dụng và kết thúc phiên làm việc.
