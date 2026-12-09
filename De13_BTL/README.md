@@ -3,10 +3,10 @@
 Ứng dụng Desktop viết bằng **Python + PySide6** phục vụ phân tích biểu đồ mức xám (Histogram), nâng cao chất lượng ảnh (bảo toàn màu sắc trong không gian **CIE LAB**), phân đoạn ngưỡng tự động **Otsu**, so sánh định lượng trước/sau nâng cao và thống kê thực nghiệm hàng loạt bất đồng bộ (`QThread`) trên tập nhiều ảnh.
 
 Dự án được chuẩn hóa theo tiêu chuẩn **Application Support / QA / Maintenance Portfolio**, bao gồm:
-- Bộ **40 kiểm thử tự động** (`unittest` + PySide6 headless) đạt **40/40 PASS** kèm kiểm chứng giao diện Windows thật.
+- Bộ **45 kiểm thử tự động** (`unittest` + PySide6 headless) đạt **45/45 PASS** kèm kiểm chứng giao diện Windows thật.
 - **Troubleshooting Runbook (L1/L2/L3)** ([`docs/TROUBLESHOOTING.md`](docs/TROUBLESHOOTING.md)) với Triage Checklist, Health Check và Escalation Matrix.
 - **Hướng dẫn người dùng cuối** ([`docs/USER_GUIDE.md`](docs/USER_GUIDE.md)).
-- **Báo cáo Kiểm định, Test Matrix & Root Cause Analysis** ([`docs/PROJECT_AUDIT.md`](docs/PROJECT_AUDIT.md)) ghi nhận đầy đủ vòng đời xử lý 5 lỗi ưu tiên (`BUG-01..04`, `BUG-07`) và backlog còn lại.
+- **Báo cáo Kiểm định, Test Matrix & Root Cause Analysis** ([`docs/PROJECT_AUDIT.md`](docs/PROJECT_AUDIT.md)) ghi nhận đầy đủ vòng đời xử lý **11 lỗi kỹ thuật** (`BUG-01..10`, `BUG-12`).
 
 ---
 
@@ -65,10 +65,10 @@ De13_BTL/
 ├── docs/
 │   ├── USER_GUIDE.md              # Hướng dẫn sử dụng từng bước cho người dùng cuối
 │   ├── TROUBLESHOOTING.md         # Runbook xử lý sự cố chuẩn L1 / L2 / L3 & Health Check
-│   ├── PROJECT_AUDIT.md           # Báo cáo kiểm định, Ma trận 40 Test Cases & Defect Lifecycle (RCA)
+│   ├── PROJECT_AUDIT.md           # Báo cáo kiểm định, Ma trận 45 Test Cases & Defect Lifecycle (RCA)
 │   └── screenshots/               # Ảnh chụp thực tế giao diện ứng dụng
 ├── tests/
-│   └── test_app.py                # 40 test cases tự động (Unit + Edge Cases + GUI + Async Workers)
+│   └── test_app.py                # 45 test cases tự động (Unit + Edge Cases + GUI + Async Workers)
 ├── assets/                        # Icon, ảnh mẫu và bộ dữ liệu thử nghiệm (1-30, dataset_100)
 └── logs/                          # Nhật ký thao tác sinh ra theo ngày (history_YYYY-MM-DD.log)
 ```
@@ -143,7 +143,7 @@ Khởi chạy ứng dụng:
 
 ## 8. Testing & Health Check
 
-Bộ kiểm thử tự động nằm tại [`tests/test_app.py`](tests/test_app.py) gồm **40 test cases** (đọc ảnh & 5 loại tệp lỗi, PNG RGBA alpha-composite, thuật toán & đối chiếu OpenCV, biên ảnh đen/trắng/128/rỗng/`1×1`/`2×2`, tích hợp GUI PySide6, `QThread` workers, hủy tác vụ, xử lý lỗi worker, xuất PNG/TXT/CSV).
+Bộ kiểm thử tự động nằm tại [`tests/test_app.py`](tests/test_app.py) gồm **45 test cases** (đọc ảnh & 5 loại tệp lỗi, PNG RGBA alpha-composite, thuật toán & đối chiếu OpenCV, biên ảnh đen/trắng/128/rỗng/`1×1`/`2×2`, validation đầu vào, tích hợp GUI PySide6, `QThread` workers, hủy tác vụ, chống race-condition mid-batch, xác nhận ghi đè khi lưu, báo cáo động, log chẩn đoán & macOS, xuất PNG/TXT/CSV).
 
 Chạy kiểm thử sức khỏe nhanh (Headless):
 ```powershell
@@ -152,8 +152,8 @@ $env:QT_QPA_PLATFORM='offscreen'
 ```
 
 **Kết quả kiểm chứng thực tế:**
-- **Automated `unittest` (`offscreen`):** **40/40 PASS**, `0 FAIL` (`16.695s`).
-- **Kiểm chứng Real Windows GUI (`windows` platform):** chạy Batch `CLAHE` trên 30 ảnh (`assets/1-30`) hoàn tất `30/30` trong `3.08s`, bộ đo nhịp `QTimer(25ms)` trên Main UI Thread ghi nhận `96` nhịp (`max_ui_gap_ms = 49.0 ms` — giao diện không treo).
+- **Automated `unittest` (`offscreen`):** **45/45 PASS**, `0 FAIL` (`17.161s`).
+- **Kiểm chứng Real Windows GUI (`windows` platform):** chạy Batch `CLAHE` trên 30 ảnh (`assets/1-30`) hoàn tất `30/30` trong `2.79s`, bộ đo nhịp `QTimer(25ms)` trên Main UI Thread ghi nhận `84` nhịp (`max_ui_gap_ms = 50.3 ms` — giao diện không treo).
 
 ---
 
@@ -174,10 +174,8 @@ Các ảnh chụp thực tế từ ứng dụng với ảnh mẫu `assets/sample
 
 ## 10. Known Limitations
 
-Các lỗi ưu tiên mức **High** (`BUG-01`) và **Medium** (`BUG-02`, `BUG-03`, `BUG-04`, `BUG-07`) đã được xử lý và kiểm chứng PASS. Các giới hạn mức **Low** còn lại trong backlog (chi tiết tại [`docs/PROJECT_AUDIT.md`](docs/PROJECT_AUDIT.md#32-các-hạng-mục-mức-low-còn-lại-trong-backlog-chưa-sửa)):
+Toàn bộ các lỗi chức năng và vận hành đã phát hiện (`BUG-01..10`, `BUG-12`) đều đã được khắc phục và kiểm chứng PASS. Các giới hạn kiến trúc/phạm vi còn lại (chi tiết tại [`docs/PROJECT_AUDIT.md`](docs/PROJECT_AUDIT.md)):
 
-1. **Lưu ảnh ghi đè im lặng (`BUG-08`):** `save_results()` ghi 4–9 tệp tên cố định (`01_anh_goc.png`...) vào thư mục chọn mà chưa hỏi xác nhận ghi đè.
-2. **Kết luận báo cáo `.txt` cố định (`BUG-09`):** Mục 3 trong `export_report()` hiện in nhận xét học thuật tĩnh thay vì sinh động theo phương pháp/kết luận $\Delta Q$.
-3. **Chi tiết log lỗi & hỗ trợ macOS (`BUG-10`):** Một số ngoại lệ đọc ảnh/ghi log đang bắt thầm; nút *Mở thư mục Log* hỗ trợ Windows & Linux, chưa hỗ trợ `open` trên macOS.
-4. **Một số chi tiết biên mức thấp (`BUG-05`, `BUG-06`):** `CII` của ảnh đồng nhất (`std == 0`) trả `0.0` thay vì `1.0`; `compute_mask_metrics()` chưa chặn mảng `0×0`.
-5. **Kiến trúc đơn tệp (`BUG-11`):** Toàn bộ ứng dụng hiện nằm trong `main.py` (`~4.300` dòng), có thể tách module (`core/`, `workers/`, `ui/`) khi mở rộng tiếp.
+1. **Kiến trúc đơn tệp (`BUG-11`):** Toàn bộ ứng dụng hiện nằm trong `main.py` (`~4.500` dòng) kèm một vài hàm/import thừa chưa refactor tách thành các module độc lập (`core/`, `workers/`, `ui/`).
+2. **Hiển thị nhãn ảnh mức xám 1 kênh thuần:** Khi mở tệp PNG mức xám 1 kênh từ đĩa, nhánh đọc ảnh màu OpenCV chuyển sang 3 kênh BGR nên badge hiển thị `RGB (3 kênh)`.
+3. **Phạm vi kiểm chứng nền tảng & cài đặt:** Mới kiểm chứng thực tế trên Windows (nhánh `open` cho macOS được kiểm chứng bằng unit test mock); chưa kiểm thử tệp `.heic`/`.heif` thực tế do chưa cài gói tùy chọn `pillow-heif`.

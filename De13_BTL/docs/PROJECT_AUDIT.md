@@ -1,9 +1,9 @@
 # Báo cáo Kiểm định Hệ thống, Kiểm thử & Bảo trì (Project Audit & Maintenance Report)
 
 - **Dự án:** Tính Histogram và Nâng cao Chất lượng Ảnh bằng Histogram (`De13_BTL`)
-- **Mã nguồn chính:** `De13_BTL/main.py` (`4.304` dòng) | **Bộ kiểm thử:** `De13_BTL/tests/test_app.py` (`40` test cases)
+- **Mã nguồn chính:** `De13_BTL/main.py` (`4.525` dòng) | **Bộ kiểm thử:** `De13_BTL/tests/test_app.py` (`45` test cases)
 - **Môi trường kiểm chứng thực tế:** Windows, Python `3.12.9` (`.venv`), `PySide6 6.12.0`, `opencv-python 5.0.0.93`, `numpy 2.5.4`, `matplotlib 3.11.2`, `pillow 13.0.0`.
-- **Cập nhật lần cuối:** `2026-12-06` (hợp nhất từ khảo sát ban đầu, ma trận test cases và 2 đợt xử lý lỗi ưu tiên `BUG-01..04`, `BUG-07`).
+- **Cập nhật lần cuối:** `2026-12-09` (hợp nhất toàn bộ khảo sát, ma trận 45 test cases và 3 đợt xử lý lỗi `BUG-01..10`, `BUG-12`).
 
 ---
 
@@ -41,9 +41,10 @@
 | :--- | :--- | :---: | :---: | :---: | :---: | :--- |
 | Khảo sát ban đầu (chưa vá lỗi) | `unittest discover -s De13_BTL/tests -v` (`offscreen`) | `30` | `29` | `1` | `12.532s` | `TC-12` FAIL phát hiện `BUG-01` |
 | Sau Đợt sửa 1 (`BUG-01`, `BUG-02`, `BUG-03`) | `unittest discover -s De13_BTL/tests -v` (`offscreen`) | `36` | `36` | `0` | `11.745s` | Bổ sung hồi quy `TC-31..36` |
-| **Sau Đợt sửa 2 (`BUG-04`, `BUG-07`) — Hiện hành** | `unittest discover -s De13_BTL/tests -v` (`offscreen`) | **`40`** | **`40`** | **`0`** | **`16.695s`** | Bổ sung hồi quy `TC-37..40` |
+| Sau Đợt sửa 2 (`BUG-04`, `BUG-07`) | `unittest discover -s De13_BTL/tests -v` (`offscreen`) | `40` | `40` | `0` | `16.695s` | Bổ sung hồi quy `TC-37..40` |
+| **Sau Đợt sửa 3 (`BUG-05, 06, 08, 09, 10, 12`) — Hiện hành** | `unittest discover -s De13_BTL/tests -v` (`offscreen`) | **`45`** | **`45`** | **`0`** | **`17.161s`** | Bổ sung hồi quy `TC-41..45` |
 
-### 2.2. Ma trận 40 Test Cases hiện hành (`De13_BTL/tests/test_app.py`)
+### 2.2. Ma trận 45 Test Cases hiện hành (`De13_BTL/tests/test_app.py`)
 
 #### Nhóm 1 — Mở ảnh & Dữ liệu đầu vào không hợp lệ (`TC-01` – `TC-08`)
 | ID | Kịch bản kiểm thử | Kết quả |
@@ -73,9 +74,10 @@
 | `TC-19` | Otsu ảnh 2 đỉnh (mean `50` vs `200`) khớp `cv2.THRESH_OTSU` (sai số $\le 1$) | **PASS** |
 | `TC-20` | Otsu ảnh đồng nhất `128` trả `T=128`, `mask` toàn `0`, `var` toàn `0.0` hữu hạn *(sau BUG-04)* | **PASS** |
 | `TC-21` | Kiểm chứng chính xác công thức `IoU`, `Dice`, `diff_rate`, `MSE`, `PSNR`, `SSIM`, `AMBE`, `CII` | **PASS** |
-| `TC-22` | Ảnh màu `1×1` chạy đủ 4 phương pháp & thống kê không crash *(ghi nhận `CII=0.0` — BUG-05)* | **PASS** |
+| `TC-22` | Ảnh màu `1×1` chạy đủ 4 phương pháp & thống kê không crash; `CII=1.0` nhất quán *(sau BUG-05)* | **PASS** |
 | `TC-23` | Mảng rỗng `0×0` truyền vào `contrast_stretch()` raise `ValueError` | **PASS** |
 | `TC-37` | Bộ biên đầy đủ cho Otsu: ảnh toàn đen (`T=0`), toàn trắng (`T=255`), đồng nhất `128` (`T=128`), mảng rỗng & `None` (`ValueError`, không `NaN`), ảnh 2 vùng sáng tối `30` vs `220` tách đúng 100% | **PASS** |
+| `TC-41` | Hồi quy `BUG-06`: guard đầu vào cho `calculate_histogram` (chặn `None`/3 kênh), `compute_pair_quality_metrics` & `compute_mask_metrics` (chặn rỗng & lệch kích thước) | **PASS** |
 
 #### Nhóm 3 — Tích hợp giao diện PySide6 & Hồi quy (`TC-24` – `TC-36`, `TC-38` – `TC-40`)
 | ID | Kịch bản kiểm thử | Kết quả |
@@ -96,6 +98,10 @@
 | `TC-38` | Hồi quy `BUG-07`: `BatchBenchmarkWorker` chạy ngoài Main Thread, phát `progress`, hủy tác vụ an toàn | **PASS** |
 | `TC-39` | Hồi quy `BUG-07`: `BatchAnalyticsDialog.run_compare_all()` chạy `CompareMethodsWorker`, trả 4 phương pháp, lưu PNG | **PASS** |
 | `TC-40` | Hồi quy `BUG-07`: Lỗi phát sinh trong worker truyền qua signal `failed` → hiện `QMessageBox.critical` không crash | **PASS** |
+| `TC-42` | Hồi quy `BUG-08`: `save_results()` hỏi xác nhận ghi đè (`No` giữ file cũ, `Yes` ghi đè) và hiện `warning` khi `cv2.imencode` thất bại | **PASS** |
+| `TC-43` | Hồi quy `BUG-09`: `export_report()` mục 3 sinh nhận xét động khớp phương pháp thực tế (`Gamma`) và trạng thái Otsu | **PASS** |
+| `TC-44` | Hồi quy `BUG-10`: ghi chi tiết nguyên nhân lỗi đọc ảnh vào log, cảnh báo Status Bar khi lỗi ghi file log, hỗ trợ nhánh `open` trên macOS | **PASS** |
+| `TC-45` | Hồi quy `BUG-12`: mở ảnh đơn giữa lúc Batch đang chạy không bị signal trễ từ worker cũ ghi đè `batch_results` hay bật lại nút Export/Charts | **PASS** |
 
 ### 2.3. Kiểm chứng giao diện Windows thật (Real Desktop GUI)
 Chạy trực tiếp trên Qt `windows` platform (`win.show()` + `app.exec()`) với **30 ảnh thật** tại `De13_BTL/assets/1-30` (thuật toán `CLAHE`) cùng bộ đo nhịp `QTimer(25ms)` trên Main UI Thread:
@@ -106,26 +112,27 @@ Chạy trực tiếp trên Qt `windows` platform (`win.show()` + `app.exec()`) v
 
 ## 3. Vòng đời Lỗi & Phân tích Nguyên nhân Gốc (Defect Lifecycle & RCA)
 
-### 3.1. Các lỗi đã xử lý & kiểm chứng (5/5 lỗi High & Medium)
+### 3.1. Các lỗi đã xử lý & kiểm chứng (11 lỗi — toàn bộ High, Medium & Functional Low)
 
 | Mã lỗi | Mức độ | Vị trí (`main.py` / tệp) | Nguyên nhân gốc (RCA) | Cách khắc phục & Xác minh | Trạng thái |
 | :--- | :---: | :--- | :--- | :--- | :---: |
-| **BUG-01** | **High** | `De13_BTL/main.py:174-202` (`contrast_stretch`) | Bảng tra `lut` kẹp ở `[0.0, 255.0]` thay vì `[out_low, out_high]`; thiếu kiểm tra mảng rỗng, giá trị không hữu hạn và `s_max < s_min`. | Đổi sang `float64`, `np.round(np.clip(scaled, out_low, out_high))`, validate đầu vào, giữ nguyên `high <= low` và auto mode. Xác minh qua `TC-12`, `TC-33`. | **CLOSED (PASS)** |
+| **BUG-01** | **High** | `De13_BTL/main.py` (`contrast_stretch`) | Bảng tra `lut` kẹp ở `[0.0, 255.0]` thay vì `[out_low, out_high]`; thiếu kiểm tra mảng rỗng, giá trị không hữu hạn và `s_max < s_min`. | Đổi sang `float64`, `np.round(np.clip(scaled, out_low, out_high))`, validate đầu vào, giữ nguyên `high <= low` và auto mode. Xác minh qua `TC-12`, `TC-33`. | **CLOSED (PASS)** |
 | **BUG-02** | **Medium** | `De13_BTL/requirements.txt` | `main.py` dùng `PIL` làm tầng fallback đọc ảnh và import động `pillow_heif`, nhưng `requirements.txt` chưa khai báo `pillow`. | Bổ sung `pillow>=10.0` và ghi chú tùy chọn `# pillow-heif>=0.16`, giữ nguyên phiên bản 4 gói cốt lõi. Xác minh qua `TC-36`. | **CLOSED (PASS)** |
-| **BUG-03** | **Medium** | `De13_BTL/main.py:74-156` (`read_image_universal`) | Nhánh OpenCV dùng `IMREAD_COLOR` và nhánh Qt chuyển trực tiếp `Format_RGB888`, làm mất kênh Alpha trên ảnh PNG trong suốt và lệch so với nhánh Pillow. | Bỏ qua `IMREAD_UNCHANGED` với JPEG (`FF D8`); với ảnh 4 kênh BGRA/RGBA thực hiện alpha-composite lên nền trắng `(255,255,255)` đồng nhất trên cả 3 tầng. Xác minh qua `TC-31`, `TC-34`, `TC-35`. | **CLOSED (PASS)** |
-| **BUG-04** | **Medium** | `De13_BTL/main.py:342-379` (`otsu_threshold_full`) | Không chặn ảnh rỗng (`total=0` sinh `NaN`); ảnh đồng nhất có `variance` toàn `0` nên `argmax` trả `T=0`, làm `(c > 0) * 255` đánh dấu 100% đối tượng. | Ảnh rỗng raise `ValueError`; ảnh đồng nhất `min == max = c` trả `T=c`, `mask=zeros`, `variance=zeros(256)` (0% đối tượng, không `NaN`). Giữ nguyên Otsu cho ảnh 2 lớp. Xác minh qua `TC-20`, `TC-37`. | **CLOSED (PASS)** |
-| **BUG-07** | **Medium** | `De13_BTL/main.py:1147-1572`, `:3745-3936` | `run_batch_benchmark()` và `_compare_all_methods_on_folder()` chạy đồng bộ trên Main UI Thread, gây nguy cơ treo giao diện, thiếu nút hủy và không báo số tệp hỏng bị bỏ qua. | Xây dựng `BatchBenchmarkWorker(QThread)` & `CompareMethodsWorker(QThread)` kết hợp `ThreadPoolExecutor` + Signal/Slot, thêm nút **Hủy thống kê / Hủy so sánh**, đếm `skipped`, dừng luồng an toàn trong `closeEvent()`. Xác minh qua `TC-29`, `TC-38..40` & Real Windows GUI. | **CLOSED (PASS)** |
+| **BUG-03** | **Medium** | `De13_BTL/main.py` (`read_image_universal`) | Nhánh OpenCV dùng `IMREAD_COLOR` và nhánh Qt chuyển trực tiếp `Format_RGB888`, làm mất kênh Alpha trên ảnh PNG trong suốt và lệch so với nhánh Pillow. | Bỏ qua `IMREAD_UNCHANGED` với JPEG (`FF D8`); với ảnh 4 kênh BGRA/RGBA thực hiện alpha-composite lên nền trắng `(255,255,255)` đồng nhất trên cả 3 tầng. Xác minh qua `TC-31`, `TC-34`, `TC-35`. | **CLOSED (PASS)** |
+| **BUG-04** | **Medium** | `De13_BTL/main.py` (`otsu_threshold_full`) | Không chặn ảnh rỗng (`total=0` sinh `NaN`); ảnh đồng nhất có `variance` toàn `0` nên `argmax` trả `T=0`, làm `(c > 0) * 255` đánh dấu 100% đối tượng. | Ảnh rỗng raise `ValueError`; ảnh đồng nhất `min == max = c` trả `T=c`, `mask=zeros`, `variance=zeros(256)` (0% đối tượng, không `NaN`). Giữ nguyên Otsu cho ảnh 2 lớp. Xác minh qua `TC-20`, `TC-37`. | **CLOSED (PASS)** |
+| **BUG-05** | Low | `De13_BTL/main.py` (`compute_pair_quality_metrics`) | Ảnh đồng nhất (`std1=std2=0`) cho `cii = 0.0 / 1e-5 = 0.0`, lệch so với `1.0` ở cache ban đầu. | Trả `cii = 1.0` khi `std1 < 1e-5 and std2 < 1e-5`. Xác minh qua `TC-22`. | **CLOSED (PASS)** |
+| **BUG-06** | Low | `De13_BTL/main.py` (`calculate_histogram`, `compute_pair_quality_metrics`, `compute_mask_metrics`) | Thiếu kiểm tra mảng rỗng `0×0` (gây `ZeroDivisionError`), ảnh 3 kênh (gộp 3 kênh) và lệch kích thước. | Bổ sung guard `None`/`size == 0`/`ndim != 2`/`shape != shape` kèm thông báo `ValueError` rõ ràng. Xác minh qua `TC-41`. | **CLOSED (PASS)** |
+| **BUG-07** | **Medium** | `De13_BTL/main.py` (`BatchBenchmarkWorker`, `CompareMethodsWorker`) | `run_batch_benchmark()` và `_compare_all_methods_on_folder()` chạy đồng bộ trên Main UI Thread, thiếu nút hủy và không báo số tệp hỏng bị bỏ qua. | Tách sang `QThread` + Signal/Slot, thêm nút **Hủy thống kê / Hủy so sánh**, đếm `skipped`, dừng luồng an toàn trong `closeEvent()`. Xác minh qua `TC-29`, `TC-38..40` & Real Windows GUI (`max_ui_gap_ms = 50.3 ms`). | **CLOSED (PASS)** |
+| **BUG-08** | Low | `De13_BTL/main.py` (`save_results`) | Ghi đè im lặng `01_anh_goc.png`...`09_...png` không hỏi xác nhận; không đếm riêng tệp mã hóa PNG thất bại. | Kiểm tra trùng tên → hỏi xác nhận `QMessageBox.question`; đếm chính xác `saved_count` & báo `QMessageBox.warning` nếu có tệp `imencode` lỗi. Xác minh qua `TC-42`. | **CLOSED (PASS)** |
+| **BUG-09** | Low | `De13_BTL/main.py` (`export_report`) | Mục 3 báo cáo `.txt` in nhận xét cố định bất kể phương pháp hay kết quả thực tế. | Sinh nhận xét động theo `self.method_used`, kết luận `verdict` ($\Delta Q$, CII, SSIM, AMBE), Otsu và Ground Truth. Xác minh qua `TC-43`. | **CLOSED (PASS)** |
+| **BUG-10** | Low | `De13_BTL/main.py` (`read_image_universal`, `log`, `open_log_directory`) | Nuốt ngoại lệ đọc ảnh & ghi log im lặng; thiếu nhánh `open` cho macOS (`darwin`). | Lưu lỗi đọc ảnh theo thread-local (`get_last_image_read_error()`) để ghi vào log; cảnh báo Status Bar nếu ghi log lỗi; bổ sung nhánh `darwin -> ["open", ...]`. Xác minh qua `TC-44`. | **CLOSED (PASS)** |
+| **BUG-12** | **Medium** | `De13_BTL/main.py` (`load_image`, `_on_batch_*`) | Mở ảnh đơn giữa lúc Batch đang chạy khiến signal `finished_ok` trễ từ worker vừa hủy ghi đè lại `batch_results` và bật lại nút Export/Charts dù `batch_folder = None`. | Bổ sung `_batch_session_id` tăng mỗi phiên; bỏ qua mọi signal trễ nếu `session_id != self._batch_session_id` hoặc `batch_folder is None`. Xác minh qua `TC-45` & probe 100 ảnh. | **CLOSED (PASS)** |
 
-### 3.2. Các hạng mục mức Low còn lại trong Backlog (chưa sửa)
+### 3.2. Hạng mục kiến trúc còn lại trong Backlog (không phải lỗi chức năng)
 
-| Mã lỗi | Mức độ | Vị trí | Mô tả ngắn | Hướng xử lý dự kiến |
+| Mã | Mức độ | Vị trí | Mô tả ngắn | Hướng xử lý dự kiến |
 | :--- | :---: | :--- | :--- | :--- |
-| **BUG-05** | Low | `main.py` (`compute_pair_quality_metrics`) | Với ảnh đồng nhất (`std == 0`), trả `cii = 0.0` (chưa khớp `1.0` ở cache ban đầu). | Trả `cii = 1.0` khi cả `std1` và `std2 < 1e-5`. |
-| **BUG-06** | Low | `main.py` (`compute_mask_metrics`, `calculate_histogram`) | `compute_mask_metrics` chưa chặn mảng rỗng `0×0`; `calculate_histogram` không cảnh báo nếu truyền trực tiếp mảng 3 kênh. | Bổ sung guard `size == 0` / `ndim == 2`. |
-| **BUG-08** | Low | `main.py` (`save_results`) | Tự động ghi đè 4–9 tệp PNG cố định trong thư mục đích; chưa kiểm tra từng cờ `ok` của `cv2.imencode`. | Hỏi xác nhận ghi đè hoặc tạo thư mục theo timestamp; đếm số tệp ghi thành công thực tế. |
-| **BUG-09** | Low | `main.py` (`export_report`) | Mục 3 (*Kết luận & nhận xét học thuật*) trong báo cáo `.txt` đang in văn bản tĩnh. | Sinh kết luận động theo `method_used`, `verdict` và `otsu`. |
-| **BUG-10** | Low | `main.py` (`read_image_universal`, `log`, `open_log_directory`) | Ngoại lệ đọc ảnh / ghi log bị nuốt im lặng; `open_log_directory()` chưa có nhánh `open` cho macOS (`darwin`). | Ghi lý do lỗi vào logger/status bar; thêm nhánh `sys.platform == "darwin"`. |
-| **BUG-11** | Low | `main.py` | Một số mã thừa (`DATASET_100_DIR`, `generate_diverse_100_dataset`, CSS `#btnOpen`, một vài import Qt không dùng) và kiến trúc đơn tệp lớn. | Tách module (`core/`, `ui/`, `workers/`) và dọn dead code ở phiên bản refactor tiếp theo. |
+| **BUG-11** | Low (Maintainability) | `main.py` | Kiến trúc đơn tệp lớn (`~4.500` dòng) kèm một vài mã/import thừa (`DATASET_100_DIR`, `generate_diverse_100_dataset`, CSS `#btnOpen`). | Tách module (`core/`, `ui/`, `workers/`) và dọn dead code khi tái cấu trúc phiên bản lớn tiếp theo. |
 
 ---
 

@@ -64,6 +64,14 @@ IMAGE_FILE_FILTER = (
 )
 
 
+_LAST_READ_ERROR = threading.local()
+
+
+def get_last_image_read_error() -> str:
+    """Trả về nguyên nhân lỗi gần nhất của read_image_universal() trên luồng hiện tại (phục vụ chẩn đoán L1/L2)."""
+    return getattr(_LAST_READ_ERROR, "detail", "")
+
+
 def read_image_universal(path, grayscale: bool = False):
     """
     Đọc đa định dạng ảnh (hỗ trợ đường dẫn tiếng Việt Unicode):
@@ -72,6 +80,9 @@ def read_image_universal(path, grayscale: bool = False):
     3. Fallback cuối sang Qt QImage nếu còn định dạng đặc biệt khác.
     """
     fpath = str(path)
+    _LAST_READ_ERROR.detail = ""
+    errors = []
+
     # 1. OpenCV nhanh (hỗ trợ tốt đa số định dạng phổ thông)
     try:
         raw = np.fromfile(fpath, dtype=np.uint8)
@@ -100,8 +111,11 @@ def read_image_universal(path, grayscale: bool = False):
                 img = cv2.imdecode(raw, cv2.IMREAD_COLOR)
                 if img is not None and img.size > 0:
                     return img
-    except Exception:
-        pass
+            errors.append("OpenCV: không thể giải mã dữ liệu ảnh")
+        else:
+            errors.append("OpenCV: tệp rỗng (0 byte)")
+    except Exception as exc:
+        errors.append(f"OpenCV: {type(exc).__name__}: {exc}")
 
     # 2. Pillow fallback (xử lý GIF, ICO, TGA, PCX, DDS, QOI, PSD, AVIF, HEIC, CMYK...)
     if PILImage is not None:
@@ -122,8 +136,10 @@ def read_image_universal(path, grayscale: bool = False):
                     rgb = pil_im.convert("RGB")
                 arr = np.asarray(rgb, dtype=np.uint8)
                 return cv2.cvtColor(arr, cv2.COLOR_RGB2BGR)
-        except Exception:
-            pass
+        except Exception as exc:
+            errors.append(f"Pillow: {type(exc).__name__}: {exc}")
+    else:
+        errors.append("Pillow: chưa được cài đặt")
 
     # 3. Qt QImage fallback
     try:
@@ -152,9 +168,11 @@ def read_image_universal(path, grayscale: bool = False):
             ptr = qim.constBits()
             arr = np.frombuffer(ptr, dtype=np.uint8, count=h * bpl).reshape((h, bpl))[:, :w * 3].reshape((h, w, 3))
             return cv2.cvtColor(arr.copy(), cv2.COLOR_RGB2BGR)
-    except Exception:
-        pass
+        errors.append("QImage: không hỗ trợ hoặc tệp không hợp lệ")
+    except Exception as exc:
+        errors.append(f"QImage: {type(exc).__name__}: {exc}")
 
+    _LAST_READ_ERROR.detail = " | ".join(errors)
     return None
 
 
@@ -169,6 +187,12 @@ def calculate_histogram(gray_image: np.ndarray) -> np.ndarray:
     Tính histogram 256 mức xám bằng NumPy (tối ưu với np.bincount):
     h(r_k) = n_k với k = 0..255
     """
+    if gray_image is None:
+        raise ValueError("gray_image không được là None.")
+    if gray_image.ndim != 2:
+        raise ValueError(f"calculate_histogram yêu cầu ảnh mức xám 2 chiều (ndim=2), nhận ndim={gray_image.ndim}.")
+    if gray_image.size == 0:
+        return np.zeros(256, dtype=np.int64)
     return np.bincount(gray_image.ravel(), minlength=256)[:256].astype(np.int64, copy=False)
 
 
@@ -506,6 +530,11 @@ def compute_pair_quality_metrics(gray_orig: np.ndarray,
     - AMBE (Absolute Mean Brightness Error): |mean_after - mean_before|
     - CII (Contrast Improvement Index): std_after / std_before
     """
+    if gray_orig is None or gray_proc is None or gray_orig.size == 0 or gray_proc.size == 0:
+        raise ValueError("gray_orig và gray_proc phải là mảng không rỗng.")
+    if gray_orig.shape != gray_proc.shape:
+        raise ValueError(f"Kích thước 2 ảnh không khớp: {gray_orig.shape} != {gray_proc.shape}.")
+
     diff = gray_orig.astype(np.int32) - gray_proc.astype(np.int32)
     mse = float(np.mean(diff * diff))
     psnr = float("inf") if mse <= 1e-10 else float(10.0 * np.log10((255.0 ** 2) / mse))
@@ -543,7 +572,10 @@ def compute_pair_quality_metrics(gray_orig: np.ndarray,
     std1 = s1["std"] if s1 else float(np.std(gray_orig))
     std2 = s2["std"] if s2 else float(np.std(gray_proc))
     ambe = abs(mean2 - mean1)
-    cii = std2 / max(std1, 1e-5)
+    if std1 < 1e-5 and std2 < 1e-5:
+        cii = 1.0
+    else:
+        cii = std2 / max(std1, 1e-5)
 
     return {
         "mse": mse,
@@ -815,6 +847,11 @@ def compute_mask_metrics(mask1: np.ndarray, mask2: np.ndarray) -> dict:
     - Tỷ lệ pixel sai khác: count(M1 != M2) / total * 100%
     - Số lượng pixel mới bổ sung (added) và loại bỏ (removed).
     """
+    if mask1 is None or mask2 is None or mask1.size == 0 or mask2.size == 0:
+        raise ValueError("mask1 và mask2 phải là mảng không rỗng.")
+    if mask1.shape != mask2.shape:
+        raise ValueError(f"Kích thước 2 mặt nạ không khớp: {mask1.shape} != {mask2.shape}.")
+
     b1 = (mask1 > 127)
     b2 = (mask2 > 127)
     total = float(mask1.size)
@@ -1774,6 +1811,7 @@ class ImageProcessingStudio(QMainWindow):
         self.batch_results = []   # Danh sách kết quả thực nghiệm hàng loạt
         self._batch_worker = None
         self._batch_method_desc = ""
+        self._batch_session_id = 0
 
         self._img_id = 0
         self._proc_id = 0
@@ -3021,13 +3059,13 @@ class ImageProcessingStudio(QMainWindow):
 
         # 2. Ghi bền vững vào file log theo ngày (history_YYYY-MM-DD.log)
         if write_to_file:
-            log_file = self.get_log_file()
-            file_line = f"[{timestamp_file}] {text}\n"
             try:
+                log_file = self.get_log_file()
+                file_line = f"[{timestamp_file}] {text}\n"
                 with open(log_file, "a", encoding="utf-8") as f:
                     f.write(file_line)
-            except Exception:
-                pass
+            except Exception as exc:
+                self.statusBar().showMessage(f"Cảnh báo: Không thể ghi tệp nhật ký ({exc})")
 
     def init_history_log(self):
         log_file = self.get_log_file()
@@ -3055,6 +3093,9 @@ class ImageProcessingStudio(QMainWindow):
         LOGS_DIR.mkdir(parents=True, exist_ok=True)
         if sys.platform == "win32":
             os.startfile(LOGS_DIR)
+        elif sys.platform == "darwin":
+            import subprocess
+            subprocess.Popen(["open", str(LOGS_DIR)])
         else:
             import subprocess
             subprocess.Popen(["xdg-open", str(LOGS_DIR)])
@@ -3237,14 +3278,19 @@ class ImageProcessingStudio(QMainWindow):
     def load_image(self, path, from_batch: bool = False):
         img = read_image_universal(path, grayscale=False)
         if img is None:
+            err_detail = get_last_image_read_error()
+            self.log(f"Không thể đọc tệp ảnh '{Path(path).name}'" + (f": {err_detail}" if err_detail else "."))
             QMessageBox.warning(self, "Lỗi", "Không thể đọc tệp ảnh này (định dạng không hợp lệ hoặc tệp bị hỏng).")
             return
         if not from_batch:
+            self._batch_session_id += 1
             if self._batch_worker is not None and self._batch_worker.isRunning():
                 self._batch_worker.cancel()
                 self._batch_worker.wait(3000)
             self.batch_folder = None
             self.batch_results = []
+            self.batch_progress.setVisible(False)
+            self.btn_cancel_batch.setVisible(False)
             self.lbl_batch_folder.setText("Nguồn: Chưa chọn")
             self._set_batch_controls_enabled(False)
             self.btn_export_batch.setEnabled(False)
@@ -3466,6 +3512,8 @@ class ImageProcessingStudio(QMainWindow):
             return
         gt = read_image_universal(path, grayscale=True)
         if gt is None:
+            err_detail = get_last_image_read_error()
+            self.log(f"Không thể đọc tệp Ground Truth '{Path(path).name}'" + (f": {err_detail}" if err_detail else "."))
             QMessageBox.warning(self, "Lỗi", "Không thể đọc tệp Ground Truth.")
             return
 
@@ -3804,11 +3852,15 @@ class ImageProcessingStudio(QMainWindow):
                  for idx, fpath in enumerate(img_files, start=1)]
         workers = max(2, min(8, os.cpu_count() or 4))
 
+        self._batch_session_id += 1
+        session_id = self._batch_session_id
         worker = BatchBenchmarkWorker(tasks, self._eval_batch_item, workers=workers, parent=self)
         self._batch_worker = worker
-        worker.progress.connect(self._on_batch_progress)
-        worker.finished_ok.connect(self._on_batch_finished)
-        worker.failed.connect(self._on_batch_failed)
+        worker.progress.connect(lambda d, t, sid=session_id: self._on_batch_progress(d, t, sid))
+        worker.finished_ok.connect(
+            lambda res, sk, el, c, sid=session_id: self._on_batch_finished(res, sk, el, c, sid)
+        )
+        worker.failed.connect(lambda err, sid=session_id: self._on_batch_failed(err, sid))
         worker.finished.connect(lambda w=worker: self._cleanup_batch_worker(w))
         worker.start()
 
@@ -3820,14 +3872,18 @@ class ImageProcessingStudio(QMainWindow):
             self.btn_cancel_batch.setText("Đang hủy...")
             self.statusBar().showMessage("Đang hủy tác vụ thống kê hàng loạt...")
 
-    def _on_batch_progress(self, done: int, total: int):
+    def _on_batch_progress(self, done: int, total: int, session_id: int = None):
+        if (session_id is not None and session_id != self._batch_session_id) or self.batch_folder is None:
+            return
         self.batch_progress.setMaximum(max(1, total))
         self.batch_progress.setValue(done)
         self.statusBar().showMessage(
             f"Đang chạy thống kê {done}/{total} ảnh ({self._batch_method_desc})..."
         )
 
-    def _on_batch_finished(self, results: list, skipped: int, total_sec: float, cancelled: bool):
+    def _on_batch_finished(self, results: list, skipped: int, total_sec: float, cancelled: bool, session_id: int = None):
+        if (session_id is not None and session_id != self._batch_session_id) or self.batch_folder is None:
+            return
         self.btn_run_batch.setEnabled(self.batch_folder is not None)
         self.batch_progress.setVisible(False)
         self.btn_cancel_batch.setVisible(False)
@@ -3866,7 +3922,9 @@ class ImageProcessingStudio(QMainWindow):
             f"Tốt hơn: {n_better} | Xấu đi: {n_worse} | Tương đương: {n_same}{skip_note}"
         )
 
-    def _on_batch_failed(self, err_msg: str):
+    def _on_batch_failed(self, err_msg: str, session_id: int = None):
+        if (session_id is not None and session_id != self._batch_session_id) or self.batch_folder is None:
+            return
         self.btn_run_batch.setEnabled(self.batch_folder is not None)
         self.batch_progress.setVisible(False)
         self.btn_cancel_batch.setVisible(False)
@@ -4263,13 +4321,43 @@ class ImageProcessingStudio(QMainWindow):
             outputs["08_otsu_tach_doi_tuong_goc.png"] = create_cutout(self.original, self.otsu["orig"]["mask"])
             outputs["09_otsu_tach_doi_tuong_sau_nang_cao.png"] = create_cutout(self.processed, self.otsu["proc"]["mask"])
 
+        existing_files = [name for name in outputs if (folder / name).exists()]
+        if existing_files:
+            reply = QMessageBox.question(
+                self,
+                "Xác nhận ghi đè",
+                f"Thư mục đích đã có {len(existing_files)} tệp cùng tên (ví dụ: {existing_files[0]}).\n"
+                "Bạn có muốn ghi đè các tệp này không?",
+                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                QMessageBox.StandardButton.No,
+            )
+            if reply != QMessageBox.StandardButton.Yes:
+                self.statusBar().showMessage("Đã hủy lưu ảnh để tránh ghi đè tệp hiện có.")
+                return
+
         try:
+            saved_count = 0
+            failed_files = []
             for name, img in outputs.items():
                 ok, buf = cv2.imencode(".png", img)
                 if ok:
                     buf.tofile(str(folder / name))
-            QMessageBox.information(self, "Lưu thành công", f"Đã lưu {len(outputs)} tệp ảnh vào:\n{folder}")
-            self.log(f"Đã lưu {len(outputs)} tệp ảnh kết quả vào {folder}.")
+                    saved_count += 1
+                else:
+                    failed_files.append(name)
+
+            if failed_files:
+                fail_list = ", ".join(failed_files)
+                QMessageBox.warning(
+                    self,
+                    "Lưu chưa đầy đủ",
+                    f"Đã lưu {saved_count}/{len(outputs)} tệp ảnh vào:\n{folder}\n\n"
+                    f"Không thể mã hóa PNG các tệp: {fail_list}",
+                )
+                self.log(f"Lưu ảnh không đầy đủ ({saved_count}/{len(outputs)}) vào {folder}; lỗi: {fail_list}.")
+            else:
+                QMessageBox.information(self, "Lưu thành công", f"Đã lưu {saved_count} tệp ảnh vào:\n{folder}")
+                self.log(f"Đã lưu {saved_count} tệp ảnh kết quả vào {folder}.")
         except Exception as exc:
             QMessageBox.critical(self, "Lỗi khi lưu", str(exc))
 
@@ -4351,16 +4439,51 @@ class ImageProcessingStudio(QMainWindow):
         else:
             lines.append("Chưa thực hiện phân đoạn Otsu.")
 
-        lines += [
+        # Sinh nhận xét động theo phương pháp đã chạy, kết luận định lượng và kết quả Otsu
+        method_label = self.method_used or "Chưa áp dụng"
+        conclusion_lines = [
             "",
-            "3. KẾT LUẬN & NHẬN XÉT HỌC THUẬT",
+            "3. KẾT LUẬN & NHẬN XÉT THỰC NGHIỆM",
             "-" * 80,
-            "- Kéo giãn tương phản giúp đưa mức xám đạt cực đại [0, 255] một cách tuyến tính.",
-            "- Cân bằng histogram tối ưu hóa mật độ phân bố tích lũy CDF, làm nổi rõ chi tiết vùng tối và sáng.",
-            "- Sau khi nâng cao chất lượng ảnh, phân đoạn Otsu tính toán ngưỡng tách lớp chính xác hơn,",
-            "  giúp phân biệt đối tượng và nền rõ ràng, thể hiện qua sự thay đổi phương sai giữa hai lớp sigma_B^2(t).",
-            "================================================================================"
         ]
+        if not self.method_used:
+            conclusion_lines.append("- Chưa áp dụng thuật toán nâng cao chất lượng; ảnh sau xử lý hiện giữ nguyên ảnh gốc.")
+        else:
+            if "Kéo giãn" in method_label:
+                method_note = "Kéo giãn tương phản tuyến tính giúp tái ánh xạ dải mức xám theo khoảng cấu hình đã chọn."
+            elif "CLAHE" in method_label:
+                method_note = "CLAHE tăng cường tương phản cục bộ có giới hạn đỉnh histogram, hạn chế khuếch đại nhiễu vùng nền phẳng."
+            elif "Gamma" in method_label:
+                method_note = "Biến đổi Gamma điều chỉnh phi tuyến độ sáng/tối (γ<1 tăng sáng vùng tối, γ>1 giảm chói vùng sáng)."
+            else:
+                method_note = "Cân bằng histogram (HE) tái phân bố mức xám theo hàm phân bố tích lũy CDF toàn cục."
+            conclusion_lines.append(f"- Phương pháp đã áp dụng ({method_label}): {method_note}")
+            conclusion_lines.append(
+                f"- Đánh giá định lượng tổng hợp: {verdict.upper()} (ΔQ = {score:+.1f}) — {reason} "
+                f"(CII = {pm['cii']:.2f}x, SSIM = {pm['ssim']:.4f}, AMBE = {pm['ambe']:.2f})."
+            )
+
+        if self.otsu:
+            o1 = self.otsu["orig"]
+            o2 = self.otsu["proc"]
+            m = self.otsu["metrics"]
+            conclusion_lines.append(
+                f"- Phân đoạn Otsu: ngưỡng dịch từ T={o1['t']} sang T={o2['t']} (ΔT={o2['t']-o1['t']:+d}), "
+                f"tương đồng mặt nạ IoU={m['iou']:.2f}%, Dice={m['dice']:.2f}%, tỷ lệ pixel sai khác={m['diff_rate']:.2f}%."
+            )
+            if self.gt_mask is not None:
+                m_gt1 = compute_mask_metrics(o1["mask"], self.gt_mask)
+                m_gt2 = compute_mask_metrics(o2["mask"], self.gt_mask)
+                d_iou = m_gt2["iou"] - m_gt1["iou"]
+                trend = "cải thiện" if d_iou > 0 else ("suy giảm" if d_iou < 0 else "không đổi")
+                conclusion_lines.append(
+                    f"- Đối chiếu Ground Truth: IoU {trend} từ {m_gt1['iou']:.2f}% lên {m_gt2['iou']:.2f}% (ΔIoU = {d_iou:+.2f}%)."
+                )
+        else:
+            conclusion_lines.append("- Chưa thực hiện phân đoạn Otsu trong phiên xuất báo cáo này.")
+
+        conclusion_lines.append("=" * 80)
+        lines += conclusion_lines
 
         try:
             Path(path).write_text("\n".join(lines), encoding="utf-8")

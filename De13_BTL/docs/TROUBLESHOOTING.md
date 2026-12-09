@@ -21,14 +21,14 @@ Trước khi chẩn đoán hoặc chuyển cấp sự cố, kỹ sư hỗ trợ 
 
 ## 2. Lệnh Kiểm tra Sức khỏe Nhanh (Application Health Check)
 
-Kỹ sư hỗ trợ có thể chạy bộ **40 kiểm thử tự động** đi kèm (chế độ headless `offscreen`, không cần tương tác chuột) để khoanh vùng nhanh lỗi thuộc về **môi trường/phần mềm** hay **dữ liệu người dùng**:
+Kỹ sư hỗ trợ có thể chạy bộ **45 kiểm thử tự động** đi kèm (chế độ headless `offscreen`, không cần tương tác chuột) để khoanh vùng nhanh lỗi thuộc về **môi trường/phần mềm** hay **dữ liệu người dùng**:
 
 ```powershell
 $env:QT_QPA_PLATFORM='offscreen'
 .\.venv\Scripts\python.exe -m unittest discover -s De13_BTL/tests -v
 ```
 
-- Nếu kết quả báo **`Ran 40 tests ... OK`**: môi trường `Python / PySide6 / OpenCV / NumPy / Matplotlib / Pillow` và toàn bộ thuật toán cốt lõi đang hoạt động ổn định; tập trung kiểm tra tệp ảnh đầu vào hoặc quyền thư mục của người dùng.
+- Nếu kết quả báo **`Ran 45 tests ... OK`**: môi trường `Python / PySide6 / OpenCV / NumPy / Matplotlib / Pillow` và toàn bộ thuật toán cốt lõi đang hoạt động ổn định; tập trung kiểm tra tệp ảnh đầu vào hoặc quyền thư mục của người dùng.
 - Nếu có test **FAIL**: gửi kèm log output đầy đủ khi chuyển cấp lên **L2/L3**.
 
 ---
@@ -128,7 +128,7 @@ $env:QT_QPA_PLATFORM='offscreen'
   1. Thư mục đích chỉ đọc (Read-only), nằm trong phân vùng hệ thống, hoặc bị Windows Defender Controlled Folder Access chặn.
   2. Tệp `.csv` / `.txt` đích đang mở sẵn trong Excel gây khóa tệp (file lock).
   3. Ổ đĩa đích hết dung lượng.
-  4. Lưu ý thiết kế (`BUG-08`): **Lưu ảnh...** luôn xuất 4–9 tệp tên cố định (`01_anh_goc.png`...`09_...png`) và ghi đè nếu trùng tên trong cùng thư mục.
+  4. Lưu ý thiết kế (`BUG-08` đã xử lý): **Lưu ảnh...** sẽ tự động hiện hộp thoại **Xác nhận ghi đè** nếu thư mục đích đã tồn tại tệp cùng tên (`01_anh_goc.png`...`09_...png`), đồng thời cảnh báo riêng nếu có tệp mã hóa PNG thất bại.
 - **Cách kiểm tra:** Kiểm tra thông báo lỗi chi tiết trong `QMessageBox`, kiểm tra dung lượng ổ đĩa (`Get-PSDrive C`), và kiểm tra tệp log `De13_BTL/logs/history_YYYY-MM-DD.log`.
 - **Hướng xử lý:**
   1. Đóng Excel / trình soạn thảo đang mở tệp đích.
@@ -161,13 +161,12 @@ $env:QT_QPA_PLATFORM='offscreen'
 
 ---
 
-### Sự cố 7: Lỗi phông tiếng Việt khi đọc tệp log bằng PowerShell hoặc nút *"Mở thư mục Log"* trên macOS
+### Sự cố 7: Lỗi phông tiếng Việt khi đọc tệp log bằng PowerShell hoặc cảnh báo không ghi được log
 
-- **Mô tả lỗi:** Xem `De13_BTL/logs/history_YYYY-MM-DD.log` bằng `Get-Content` trên PowerShell 5.1 bị lỗi dấu tiếng Việt, hoặc bấm **Mở thư mục Log** không chạy trên macOS.
+- **Mô tả lỗi:** Xem `De13_BTL/logs/history_YYYY-MM-DD.log` bằng `Get-Content` trên PowerShell 5.1 bị lỗi dấu tiếng Việt, hoặc Status Bar hiện *"Cảnh báo: Không thể ghi tệp nhật ký (...)"*.
 - **Nguyên nhân có thể:**
   1. Ứng dụng ghi log chuẩn `UTF-8` không BOM, còn Windows PowerShell 5.1 mặc định đọc theo bảng mã ANSI nếu không truyền `-Encoding UTF8`.
-  2. Thư mục `De13_BTL/logs/` bị khóa quyền ghi bởi OneDrive/Antivirus (`BUG-10`).
-  3. `open_log_directory()` hiện dùng `os.startfile` (Windows) và `xdg-open` (Linux), chưa có nhánh `open` cho macOS (`BUG-10`).
+  2. Thư mục `De13_BTL/logs/` bị khóa quyền ghi bởi OneDrive/Antivirus (từ đợt sửa `BUG-10`, lỗi ghi log được cảnh báo trực tiếp trên Status Bar và nguyên nhân lỗi đọc ảnh được ghi chi tiết vào log; nút **Mở thư mục Log** đã hỗ trợ đủ Windows `os.startfile`, macOS `open`, Linux `xdg-open`).
 - **Cách kiểm tra & xử lý:**
   ```powershell
   Get-Content De13_BTL\logs\history_YYYY-MM-DD.log -Encoding UTF8 -Tail 30

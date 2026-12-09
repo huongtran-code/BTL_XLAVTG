@@ -326,8 +326,30 @@ class TestCoreAlgorithms(unittest.TestCase):
         self.assertEqual(s1["range"], 0)
         pm = app_mod.compute_pair_quality_metrics(g1, g1, s1=s1, s2=s1)
         self.assertEqual(pm["mse"], 0.0)
-        # Ghi nhan hanh vi bien: voi std=0, cii tinh ra 0.0 (khac 1.0 trong cache ban dau)
-        self.assertEqual(pm["cii"], 0.0)
+        # Sau khi sua BUG-05: voi std1=std2=0, cii nhat quan = 1.0 (khop cache ban dau)
+        self.assertEqual(pm["cii"], 1.0)
+
+    def test_tc41_validation_guards_for_hist_metrics_and_masks(self):
+        # BUG-06: calculate_histogram chan None & 3-kenh, tra toan 0 cho mang 0x0
+        with self.assertRaises(ValueError):
+            app_mod.calculate_histogram(None)
+        with self.assertRaises(ValueError):
+            app_mod.calculate_histogram(np.zeros((10, 10, 3), dtype=np.uint8))
+        h_empty = app_mod.calculate_histogram(np.empty((0, 0), dtype=np.uint8))
+        self.assertEqual(h_empty.shape, (256,))
+        self.assertEqual(int(h_empty.sum()), 0)
+
+        # BUG-06: compute_pair_quality_metrics chan mang rong & lech kich thuoc
+        with self.assertRaises(ValueError):
+            app_mod.compute_pair_quality_metrics(np.empty((0, 0), dtype=np.uint8), np.empty((0, 0), dtype=np.uint8))
+        with self.assertRaises(ValueError):
+            app_mod.compute_pair_quality_metrics(np.zeros((10, 10), dtype=np.uint8), np.zeros((10, 12), dtype=np.uint8))
+
+        # BUG-06: compute_mask_metrics chan mang rong & lech kich thuoc (khong ZeroDivisionError)
+        with self.assertRaises(ValueError):
+            app_mod.compute_mask_metrics(np.empty((0, 0), dtype=np.uint8), np.empty((0, 0), dtype=np.uint8))
+        with self.assertRaises(ValueError):
+            app_mod.compute_mask_metrics(np.zeros((10, 10), dtype=np.uint8), np.zeros((12, 10), dtype=np.uint8))
 
     def test_tc23_empty_array_raises_in_contrast_stretch(self):
         empty = np.array([], dtype=np.uint8).reshape(0, 0)
@@ -738,6 +760,108 @@ class TestGUIEndToEndWorkflow(unittest.TestCase):
         dlg = app_mod.ZoomDialog("Test Zoom", img, self.win)
         self.assertIn("30 × 30 px", dlg.windowTitle())
         dlg.close()
+
+    def test_tc42_save_results_overwrite_confirmation_and_encode_failure(self):
+        # BUG-08: hoi xac nhan khi trung ten va dem chinh xac so tep ghi thanh cong
+        sample = PROJECT_DIR / "assets" / "sample_test.png"
+        self.win.load_image(str(sample))
+        out_dir = self.tmp / "save_confirm"
+        out_dir.mkdir(parents=True, exist_ok=True)
+        existing = out_dir / "01_anh_goc.png"
+        existing.write_bytes(b"KEEP_ME")
+
+        # 1. Nguoi dung chon No -> khong ghi de tep cu
+        with patch("main.QFileDialog.getExistingDirectory", return_value=str(out_dir)), \
+             patch.object(QMessageBox, "question", return_value=QMessageBox.StandardButton.No) as mock_q:
+            self.win.save_results()
+            mock_q.assert_called_once()
+        self.assertEqual(existing.read_bytes(), b"KEEP_ME")
+
+        # 2. Nguoi dung chon Yes -> ghi de thanh cong
+        with patch("main.QFileDialog.getExistingDirectory", return_value=str(out_dir)), \
+             patch.object(QMessageBox, "question", return_value=QMessageBox.StandardButton.Yes), \
+             patch.object(QMessageBox, "information") as mock_info:
+            self.win.save_results()
+            mock_info.assert_called_once()
+        self.assertNotEqual(existing.read_bytes(), b"KEEP_ME")
+
+        # 3. Khi cv2.imencode that bai -> hien warning va khong bao luu du
+        out_dir2 = self.tmp / "save_fail_enc"
+        out_dir2.mkdir(parents=True, exist_ok=True)
+        with patch("main.QFileDialog.getExistingDirectory", return_value=str(out_dir2)), \
+             patch.object(app_mod.cv2, "imencode", return_value=(False, None)), \
+             patch.object(QMessageBox, "warning") as mock_warn:
+            self.win.save_results()
+            mock_warn.assert_called_once()
+
+    def test_tc43_export_report_dynamic_section3_matches_method(self):
+        # BUG-09: muc 3 bao cao phan anh dung phuong phap Gamma/CLAHE thay vi van ban tinh
+        sample = PROJECT_DIR / "assets" / "sample_test.png"
+        self.win.load_image(str(sample))
+        self.win.combo_method.setCurrentText("Biến đổi Gamma (γ)")
+        self.win.sp_gamma.setValue(0.65)
+        self.win.apply_enhancement()
+
+        rep_path = self.tmp / "rep_gamma.txt"
+        with patch("main.QFileDialog.getSaveFileName", return_value=(str(rep_path), "Text Files (*.txt)")), \
+             patch.object(QMessageBox, "information"):
+            self.win.export_report()
+        sec3 = rep_path.read_text(encoding="utf-8").split("3. KẾT LUẬN")[1]
+        self.assertIn("Gamma", sec3)
+        self.assertIn("Chưa thực hiện phân đoạn Otsu", sec3)
+
+    def test_tc44_read_error_logged_and_log_write_warning_and_macos_open(self):
+        # BUG-10: ghi nguyen nhan loi doc anh vao log + canh bao status bar khi ghi log loi + nhanh macOS
+        bad = self.tmp / "bad_diag.png"
+        bad.write_bytes(b"invalid-img")
+        with patch.object(QMessageBox, "warning"):
+            self.win.load_image(str(bad))
+        self.assertIn("bad_diag.png", self.win.log_box.toPlainText())
+        self.assertTrue(len(app_mod.get_last_image_read_error()) > 0)
+
+        # Gia lap loi ghi file log -> khong crash, hien canh bao tren status bar
+        with patch("builtins.open", side_effect=PermissionError("disk locked")):
+            self.win.log("Test ghi log khi bi khoa")
+        self.assertIn("Không thể ghi tệp nhật ký", self.win.statusBar().currentMessage())
+
+        # Kiem tra nhanh macOS trong open_log_directory()
+        with patch.object(app_mod.sys, "platform", "darwin"), \
+             patch("subprocess.Popen") as mock_popen:
+            self.win.open_log_directory()
+            mock_popen.assert_called_once()
+            self.assertEqual(mock_popen.call_args[0][0][0], "open")
+
+    def test_tc45_race_load_single_image_mid_batch_ignores_stale_results(self):
+        # BUG-12: mo anh don giua luc batch dang chay khong duoc de signal tre tu worker cu ghi de state
+        batch_dir = self.tmp / "batch_race"
+        batch_dir.mkdir(parents=True, exist_ok=True)
+        rng = np.random.default_rng(77)
+        for i in range(8):
+            cv2.imwrite(str(batch_dir / f"r_{i:02d}.png"), rng.integers(20, 200, (50, 50, 3), dtype=np.uint8))
+
+        orig_eval = app_mod.ImageProcessingStudio._eval_batch_item
+
+        def slow_eval(args):
+            time.sleep(0.06)
+            return orig_eval(args)
+
+        with patch("main.QFileDialog.getExistingDirectory", return_value=str(batch_dir)):
+            self.win.choose_batch_folder()
+
+        with patch.object(app_mod.ImageProcessingStudio, "_eval_batch_item", staticmethod(slow_eval)):
+            self.win.run_batch_benchmark()
+            time.sleep(0.15)  # cho vai anh hoan thanh de worker co ket qua dang do
+            self.win.load_image(str(PROJECT_DIR / "assets" / "sample_test.png"), from_batch=False)
+            QApplication.processEvents()
+            time.sleep(0.05)
+            QApplication.processEvents()
+
+        self.assertIsNone(self.win.batch_folder)
+        self.assertEqual(len(self.win.batch_results), 0)
+        self.assertFalse(self.win.btn_export_batch.isEnabled())
+        self.assertFalse(self.win.btn_batch_charts.isEnabled())
+        self.assertTrue(self.win.batch_panel.isHidden())
+        self.assertIn("Đã mở:", self.win.statusBar().currentMessage())
 
 
 if __name__ == "__main__":
